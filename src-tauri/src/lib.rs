@@ -59,7 +59,7 @@ async fn run_cli(app: &tauri::AppHandle, args: &[&str]) -> Result<Value, String>
             .rev()
             .collect::<Vec<_>>()
             .join("\n");
-        return Err(format!("omnitex exited with {}\n{}", output.status, tail));
+        return Err(format!("omnitex exited with {:?}\n{}", output.status, tail));
     }
     slice_json(&stdout)
 }
