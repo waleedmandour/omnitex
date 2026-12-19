@@ -9,7 +9,7 @@
 > `docs/ADR/0001-clean-room.md`); the upstream's ideas — and the brief's
 > requirements — are credited here. Nothing was copied from upstream code.
 
-[![CI](https://github.com/waleedmandour/omnitex/actions/workflows/ci.yml/badge.svg)](https://github.com/waleedmandour/omnitex/actions/workflows/ci.yml)
+[![CI](https://github.com/waleedmandour/omnitex/actions/workflows/ci.yml/badge.svg)](https://github.com/waleedmandour/omnitex/actions/workflows/ci.yml) [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25427037.svg)](https://doi.org/10.5281/zenodo.25427037)
 
 ## Why OmniTeX
 
@@ -57,7 +57,7 @@ build/demo/
 `--compile-check` runs a local LaTeX engine (tectonic / latexmk / pdflatex) on
 the output — the example converts and compiles cleanly.
 
-## Desktop app (v0.1 pre-release)
+## Desktop app (v0.1)
 
 The same engine ships as a desktop app: a Tauri 2 shell (`src-tauri/`,
 `app/`) around the offline `omnitex-cli` sidecar — Open a .docx, read the
@@ -77,7 +77,8 @@ Releases are automated: push a `v*` tag and
 [.github/workflows/release.yml](.github/workflows/release.yml) builds
 Windows (.exe + .msi), macOS Apple Silicon and Intel (.dmg), and Linux
 (.deb + .AppImage), uploading them to the GitHub Release. A suffix such as
-`v0.1.0-pre` publishes a pre-release.
+`v0.1.0-pre` publishes a pre-release; the current stable release is
+[v0.1.0](https://github.com/waleedmandour/omnitex/releases/tag/v0.1.0).
 
 ### CLI
 
@@ -178,6 +179,28 @@ src/core/targets/   manifests, adapters, lint rules (R8.8)
 src/core/preflight/ scanner + weights + forecast (R8.2)
 src/export/         reproducible pack, report, compile check (R8.11)
 docs/               AUDIT, ADRs, plans, metrics
+```
+
+## Cite
+
+If OmniTeX is useful to your research, please cite it:
+
+> Waleed Mandour. (2026). *OmniTeX: Word (.docx) to submission-ready LaTeX*
+> (Version v0.1.0) [Computer software]. Zenodo.
+> <https://doi.org/10.5281/zenodo.25427037>
+
+BibTeX:
+
+```bibtex
+@software{Mandour_2026_OmniTeX,
+  author    = {Mandour, Waleed},
+  title     = {OmniTeX: Word (.docx) to submission-ready LaTeX},
+  year      = {2026},
+  version   = {v0.1.0},
+  publisher = {Zenodo},
+  doi       = {10.5281/zenodo.25427037},
+  url       = {https://doi.org/10.5281/zenodo.25427037}
+}
 ```
 
 ## Licence
