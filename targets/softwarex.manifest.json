@@ -1,0 +1,28 @@
+{
+  "id": "softwarex",
+  "name": "SoftwareX (Elsevier, elsarticle)",
+  "publisher": "Elsevier",
+  "engine": "pdflatex",
+  "documentclass": "\\documentclass[authoryear,preprint,review,12pt]{elsarticle}",
+  "clsBundled": true,
+  "clsUpstream": {
+    "url": "https://ctan.org/pkg/elsarticle",
+    "licence": "LPPL 1.3",
+    "note": "SoftwareX is an elsarticle journal (authoryear option); \\journal{SoftwareX} is emitted after the class line."
+  },
+  "texLiveRequirement": "any",
+  "packages": [],
+  "classExtras": ["\\journal{SoftwareX}"],
+  "authorNotes": [
+    "SoftwareX publishes a structured 'Current code version' metadata block (current code version, permanent link, legal code license, code compute environment, etc.) — complete the journal's own template block before submission; OmniTeX never invents metadata.",
+    "Declare the software's current version and repository in the author pack's required fields per the SoftwareX guide for authors."
+  ],
+  "bibliography": "natbib-authoryear",
+  "bstFile": "elsarticle-harv",
+  "frontMatterMacros": "elsarticle",
+  "notes": [
+    "Elsevier's LaTeX instructions state SoftwareX uses elsarticle.cls (authoryear, preprint, review, 12pt) — verified against the journal's template.",
+    "The SoftwareX-specific 'Current code version' metadata block is emitted as a clearly marked comment block — complete it from the journal's author pack before submission; OmniTeX never invents metadata.",
+    "Keywords use elsarticle's \\begin{keyword} environment with \\sep separators (emitted by the elsarticle front-matter style)."
+  ]
+}

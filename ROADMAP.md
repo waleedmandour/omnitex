@@ -16,7 +16,7 @@ requirements where possible.
 | R8.5 Math (OMML → LaTeX; OLE placeholder path) | ✅ done; MTEF decode deferred |
 | R8.6 Images (strip/convert/geometry; EMF/WMF/SVG placeholders) | ✅ done; TIFF stays [VERIFY] per brief |
 | R8.7 Tables (booktabs, xltabular, merges, nested flatten) | ✅ done |
-| R8.8 Targets (generic-article, acmart, elsarticle, sn-jnl, interact + lint) | ✅ done; class bundling for acmart/elsarticle only |
+| R8.8 Targets (generic-article, acmart, elsarticle, sn-jnl, interact, lre, softwarex + lint) | ✅ done; class bundling for acmart/elsarticle/softwarex (elsarticle-based) only |
 | R8.9 (operator flows, AI consent UI) | partial — CLI flows done; AI providers are interface stubs only, zero network |
 | R8.10 (metrics, egress test) | partial — determinism property-tested; strace egress job deferred [P10] |
 | R8.11 Export (reproducible ZIP, reports, lock, README_FIRST) | ✅ done, byte-identical in CI |

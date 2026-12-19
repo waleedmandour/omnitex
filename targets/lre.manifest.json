@@ -1,0 +1,23 @@
+{
+  "id": "lre",
+  "name": "Language Resources and Evaluation (Springer, sn-jnl)",
+  "publisher": "Springer Nature",
+  "engine": "pdflatex",
+  "documentclass": "\\documentclass[sn-apa,pdflatex]{sn-jnl}",
+  "clsBundled": false,
+  "clsUpstream": {
+    "url": "https://www.springernature.com/gp/authors/campaigns/latex-author-support",
+    "licence": "LPPL 1.3c (per class header; confirm in the official zip)",
+    "note": "Bring-your-own: import sn-jnl.cls and sn-apa.bst from the Springer Nature template. Hash-checked at import."
+  },
+  "texLiveRequirement": "2018",
+  "packages": [],
+  "bibliography": "class-native",
+  "bstFile": "sn-apa",
+  "frontMatterMacros": "sn-jnl",
+  "notes": [
+    "LRE submission guidelines recommend Springer Nature's LaTeX template with APA 7 author–year references — hence the sn-apa reference style (journal 10579).",
+    "Bring-your-own class like sn-jnl; a compilable generic-article preview is emitted until sn-jnl.cls is supplied.",
+    "Linguistic examples (numbered glosses) are body content — use the standard enumitem/quote workflow; no class-specific macros are emitted."
+  ]
+}

@@ -133,10 +133,12 @@ cell-level run rendering, nested-table flattening with ledger rows.
 
 ### R8.8 Targets + lint — ✅ implemented
 
-Five manifests (`targets/targets.ts` + emitted JSON): engines per publisher
+Seven manifests (`targets/targets.ts` + emitted JSON): engines per publisher
 (acmart → XeLaTeX, E2), front-matter macro styles (acmart/elsarticle/sn-jnl/
-interact/generic), bibliography backends, TeX Live notes (sn-jnl 2018, E7),
-interact **not bundled** (E6). Lint rules L001/L010/L011/L020/L022/L023/L040/
+interact/lre/softwarex/generic), bibliography backends, TeX Live notes (sn-jnl 2018, E7),
+interact **not bundled** (E6); lre reuses sn-jnl with the sn-apa reference style
+(BYO, E7); softwarex is elsarticle (authoryear) with the bundled LPPL 1.3 class.
+BYO targets also ship a standalone `preview-main.tex` render. Lint rules L001/L010/L011/L020/L022/L023/L040/
 L050/L060/L070 implemented in `targets/lint.ts` (L021/L030 surface through
 ledger rows).
 

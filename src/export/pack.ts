@@ -81,6 +81,10 @@ export interface ProjectInput {
   source: { name: string; sha256: string; sizeBytes: number };
   /** inputName without extension, used for README text. */
   sourceBaseName: string;
+  /** Generic-article render of the same manuscript for bring-your-own targets
+   *  (main.tex references a class OmniTeX does not bundle — licensing). The
+   *  preview compiles standalone until the author imports the class file. */
+  previewMainTex?: string;
 }
 
 export interface ProjectResult {
@@ -128,6 +132,11 @@ export function buildProject(input: ProjectInput): ProjectResult {
 
   // ---- main.tex
   files.push({ name: "main.tex", data: text(render.mainTex) });
+
+  // ---- preview-main.tex for bring-your-own class targets (sn-jnl, interact, …)
+  if (input.previewMainTex) {
+    files.push({ name: "preview-main.tex", data: text(input.previewMainTex) });
+  }
 
   // ---- refs.bib (R8.4.7)
   const citedItems: RefItem[] = ms.items;
@@ -376,6 +385,17 @@ th{background:#e8e8f0}code{background:#eef;padding:.1rem .3rem}
 /* ------------------------------------------------------------ README_FIRST -- */
 
 function readmeFirst(sourceBase: string, target: TargetManifest, report: ConversionReport): string {
+  const byo =
+    !target.clsBundled && target.clsUpstream
+      ? [
+          "",
+          "BRING-YOUR-OWN CLASS (licensing):",
+          `  main.tex uses ${target.documentclass}, which OmniTeX does not bundle (${target.clsUpstream.licence}).`,
+          `  Import the class file (and ${target.bstFile ?? "the reference style"}.bst) from: ${target.clsUpstream.url}`,
+          "  Until then, preview-main.tex compiles standalone — same content, generic layout.",
+          "",
+        ].join("\n")
+      : "";
   const en = [
     "==============================================",
     " OmniTeX export — read this first",
@@ -398,6 +418,7 @@ function readmeFirst(sourceBase: string, target: TargetManifest, report: Convers
     `  latexmk -r latexmkrc   (or: ${target.engine} -interaction=nonstopmode main.tex + bibtex)`,
     "",
     "Overleaf: upload the whole ZIP via New Project → Upload Project.",
+    byo,
     "",
   ].join("\n");
   const zh = [

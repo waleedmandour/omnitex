@@ -76,12 +76,18 @@ Exit codes: `0` success · `2` usage · `3` package error · `4` conversion erro
 | `elsarticle` | Elsevier | pdflatex | bundled (LPPL 1.3) |
 | `sn-jnl` | Springer Nature | pdflatex | bring-your-own (E7) |
 | `interact` | Taylor & Francis | pdflatex | bring-your-own only (E6) |
+| `lre` | Springer Nature — *Language Resources and Evaluation* | pdflatex | bring-your-own (sn-jnl + `sn-apa` APA 7 references) |
+| `softwarex` | Elsevier — *SoftwareX* | pdflatex | bundled (elsarticle, authoryear; `\journal{SoftwareX}` emitted) |
 
-Bring-your-own targets render a compilable generic preview and emit lint rule
-`L040` until you import the journal's class file. Manifests live in
+Bring-your-own targets ship a `preview-main.tex` (same content, generic layout)
+that compiles standalone, plus lint rule L040, until you import the journal's
+class file. Every bundled target and every preview is compile-verified with
+tectonic in CI (`npm run compile-check` locally). Manifests live in
 `targets/*.manifest.json`; class-specific front-matter macros (`\author[]`,
 `\affiliation[...]{organization=...}`, `\corref`/`\ead`, `\keywords`) are
-emitted per publisher's documentation.
+emitted per publisher's documentation. Journal-specific metadata OmniTeX cannot
+know (e.g. SoftwareX's "Current code version" block) is emitted as clearly
+marked author-action comments — never invented.
 
 ## What converts today (v0.1)
 

@@ -14,6 +14,10 @@ export interface TableRenderOptions {
   longTableRowsThreshold: number;
   /** \textwidth fractions for p-columns, 3 decimals (R8.7.4). */
   textWidthEmu: number;
+  /** Set false for two-column layouts (acmart sigconf, …): longtable cannot
+   *  span columns ("longtable not in 1-column mode"), so xltabular is
+   *  suppressed and a plain tabular is emitted instead. */
+  allowLongtable?: boolean;
 }
 
 export interface TableRenderResult {
@@ -48,9 +52,10 @@ export function renderTable(
   const grid = buildGrid(table, nCols, renderCellParas, warnings);
 
   const isLong =
-    table.rows.length > opts.longTableRowsThreshold ||
-    table.rows.some((r) => r.header) ||
-    grid.some((row) => row.some((c) => c?.repeatHeader));
+    opts.allowLongtable !== false &&
+    (table.rows.length > opts.longTableRowsThreshold ||
+      table.rows.some((r) => r.header) ||
+      grid.some((row) => row.some((c) => c?.repeatHeader)));
 
   const colSpec = columnSpec(table, nCols, opts);
 

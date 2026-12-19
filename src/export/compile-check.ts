@@ -17,10 +17,10 @@ export interface CompileResult {
   pdfBytes: number | null;
 }
 
-const ENGINES: Array<{ name: string; args: (dir: string) => string[] }> = [
-  { name: "tectonic", args: () => ["main.tex", "--keep-logs", "--print"] },
-  { name: "latexmk", args: () => ["-interaction=nonstopmode", "-no-shell-escape", "main.tex"] },
-  { name: "pdflatex", args: () => ["-interaction=nonstopmode", "-no-shell-escape", "main.tex"] },
+const ENGINES: Array<{ name: string; args: (entry: string) => string[] }> = [
+  { name: "tectonic", args: (entry) => [entry, "--keep-logs", "--print"] },
+  { name: "latexmk", args: (entry) => ["-interaction=nonstopmode", "-no-shell-escape", entry] },
+  { name: "pdflatex", args: (entry) => ["-interaction=nonstopmode", "-no-shell-escape", entry] },
 ];
 
 export function detectEngine(): string | null {
@@ -43,14 +43,16 @@ function engineOnPath(name: string): boolean {
   return false;
 }
 
-/** Write files to dir first (caller), then compile. 120 s hard timeout. */
-export async function compileCheck(dir: string): Promise<CompileResult> {
+/** Write files to dir first (caller), then compile. 120 s hard timeout.
+ *  entry defaults to main.tex; bring-your-own targets pass preview-main.tex
+ *  (main.tex references a class the author must import first). */
+export async function compileCheck(dir: string, entry = "main.tex"): Promise<CompileResult> {
   const engine = detectEngine();
   if (!engine) {
     return { ran: false, engine: null, ok: false, logTail: "no LaTeX engine found on PATH (tectonic / latexmk / pdflatex)", pdfBytes: null };
   }
   const spec = ENGINES.find((e) => e.name === engine)!;
-  const args = spec.args(dir);
+  const args = spec.args(entry);
   try {
     const proc = spawn(engine, args, { stdio: ["ignore", "pipe", "pipe"], timeout: 120_000, cwd: dir });
     let log = "";

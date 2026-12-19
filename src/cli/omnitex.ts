@@ -178,6 +178,21 @@ async function main(): Promise<number> {
 
     const lint = lintProject({ manuscript, manifest: target, render, clsAvailable: target.clsBundled });
 
+    // Bring-your-own class targets (sn-jnl, interact, lre): main.tex references
+    // a class the author must import, so also render a generic-article preview
+    // that compiles standalone (the lint finding already says so).
+    let previewMainTex: string | undefined;
+    if (!target.clsBundled) {
+      const generic = getTarget("generic-article")!;
+      const previewRender = renderManuscript(manuscript, generic, {
+        ledger,
+        bookmarks,
+        figureExt: (figureId) => figureExtMap.get(figureId) ?? "png",
+        refLabel: () => null,
+      });
+      previewMainTex = previewRender.mainTex;
+    }
+
     const { zip, report, files } = exportZip({
       manuscript,
       target,
@@ -188,6 +203,7 @@ async function main(): Promise<number> {
       nearDuplicates,
       source: { name: sourceName, sha256: sha256HexSync(bytes), sizeBytes: bytes.length },
       sourceBaseName,
+      ...(previewMainTex !== undefined ? { previewMainTex } : {}),
     });
     void files;
 
@@ -198,7 +214,10 @@ async function main(): Promise<number> {
     writeFileSync(zipPath, zip);
     console.log(`Wrote ${zipPath} (${zip.length} bytes, ${files.length} files)`);
 
-    if (args.zip !== true) {
+    // The compile check compiles the unpacked project, so --compile-check
+    // implies an unpack even when --zip was requested (previously the check
+    // pointed at a directory that was never written and always failed).
+    if (args.zip !== true || args.compileCheck) {
       // also unpack the project for direct use
       for (const f of files) {
         const p = join(outDir, "project", f.name);
@@ -210,11 +229,14 @@ async function main(): Promise<number> {
 
     // ---- optional compile check (R8.10.5)
     if (args.compileCheck) {
-      const result = await compileCheck(join(outDir, "project"));
+      // Bring-your-own targets: main.tex needs the author's class file, so the
+      // check compiles the standalone generic preview instead.
+      const entry = !target.clsBundled && previewMainTex ? "preview-main.tex" : "main.tex";
+      const result = await compileCheck(join(outDir, "project"), entry);
       if (!result.ran) {
         console.log(`Compile check: skipped — ${result.logTail}`);
       } else {
-        console.log(`Compile check: ${result.ok ? "SUCCESS" : "FAILED"} (${result.engine}, ${result.pdfBytes ?? 0} bytes PDF)`);
+        console.log(`Compile check: ${result.ok ? "SUCCESS" : "FAILED"} (${result.engine}, ${result.pdfBytes ?? 0} bytes PDF${entry !== "main.tex" ? `, entry: ${entry}` : ""})`);
         if (!result.ok) {
           console.error(result.logTail);
           return 4;
@@ -226,6 +248,29 @@ async function main(): Promise<number> {
     console.log(`Placeholders: ${report.placeholders.length} · ledger rows: ${report.ledger.length} · lint findings: ${report.lint.length}`);
     if (report.placeholders.length > 0) {
       console.log(`  see ${join(outDir, "project", "conversion-report.html")}`);
+    }
+    if (args.json) {
+      // Machine-readable summary for integrations (desktop UI). Emitted
+      // between sentinel markers so consumers can slice stdout reliably.
+      console.log("OMNITEX_JSON_BEGIN");
+      console.log(JSON.stringify({
+        command: "convert",
+        target: targetId,
+        source: report.source,
+        outDir,
+        zipPath,
+        zipBytes: zip.length,
+        files: files.length,
+        stats: report.stats,
+        forecast: preflight.forecast,
+        findings: preflight.findings.map((f) => ({ id: f.id, severity: f.severity, count: f.count, messageKey: f.messageKey })),
+        citations: report.citations,
+        lintFindings: report.lint,
+        placeholders: report.placeholders,
+        nearDuplicates: report.nearDuplicates,
+        reportPath: join(outDir, "project", "conversion-report.json"),
+      }));
+      console.log("OMNITEX_JSON_END");
     }
     return 0;
   } catch (e) {
