@@ -13,7 +13,7 @@
  * The binary keeps the core's zero-network guarantee: it is the same CLI,
  * simply frozen with its runtime.
  */
-import { execFileSync } from "node:child_process";
+import { execSync } from "node:child_process";
 import { mkdirSync, existsSync, statSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -54,10 +54,11 @@ if (!existsSync(entry)) {
 
 mkdirSync(OUT_DIR, { recursive: true });
 const out = join(OUT_DIR, `omnitex-cli-${triple}${spec.ext}`);
-execFileSync(
-  process.platform === "win32" ? "npx.cmd" : "npx",
-  ["@yao-pkg/pkg", entry, "--target", spec.pkg, "--output", out, "--compress", "GZip"],
-  { stdio: "inherit", cwd: ROOT },
+// shell invocation (not execFileSync) because Windows cannot spawn .cmd
+// files without a shell (Node's CVE-2024-27980 mitigation).
+execSync(
+  `npx @yao-pkg/pkg "${entry}" --target ${spec.pkg} --output "${out}" --compress GZip`,
+  { stdio: "inherit", cwd: ROOT, shell: true },
 );
 
 if (!existsSync(out) || statSync(out).size < 1_000_000) {
