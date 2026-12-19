@@ -1,0 +1,31 @@
+{
+  "id": "generic-article",
+  "name": "Generic article (journal-agnostic)",
+  "publisher": "OmniTeX",
+  "engine": "pdflatex",
+  "documentclass": "\\documentclass[11pt,a4paper]{article}",
+  "clsBundled": true,
+  "clsUpstream": null,
+  "texLiveRequirement": "any",
+  "packages": [
+    "geometry",
+    "amsmath",
+    "amssymb",
+    "amsfonts",
+    "bm",
+    "graphicx",
+    "booktabs",
+    "xltabular",
+    "multirow",
+    "array",
+    "caption",
+    "hyperref"
+  ],
+  "bibliography": "natbib-numeric",
+  "bstFile": "plainnat",
+  "frontMatterMacros": "generic",
+  "notes": [
+    "Default target: compiles with any TeX Live from the last decade.",
+    "Use this when the journal has no class file of its own."
+  ]
+}

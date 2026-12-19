@@ -1,0 +1,22 @@
+{
+  "id": "interact",
+  "name": "Taylor & Francis (interact)",
+  "publisher": "Taylor & Francis",
+  "engine": "pdflatex",
+  "documentclass": "\\documentclass[]{interact}",
+  "clsBundled": false,
+  "clsUpstream": {
+    "url": "https://www.tandf.co.uk//journals/authors/style/layout.asp",
+    "licence": "no licence statement found in the class header (E6)",
+    "note": "Bring-your-own template import with hash check; a permission request to T&F is tracked in docs/plan/phase-2.md."
+  },
+  "texLiveRequirement": "any",
+  "packages": [],
+  "bibliography": "class-native",
+  "bstFile": "interactapasort",
+  "frontMatterMacros": "interact",
+  "notes": [
+    "You must supply interact.cls (and interactapasort.bst if using the APA style) from the journal's author pack.",
+    "OmniTeX still renders a compilable generic-article preview when the class is missing."
+  ]
+}

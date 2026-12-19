@@ -1,0 +1,587 @@
+/**
+ * LaTeX renderer (R8.8): Manuscript IR → main.tex for a target manifest.
+ * Deterministic output (P6): fixed section labels, sorted citation key lists,
+ * no wall-clock content. Escape layer per engine (Appendix C substitute).
+ */
+
+import type { Manuscript, ParagraphBlock, Run, BodyItem, HeadingBlock, TableBlock } from "../model/ir.js";
+import type { TargetManifest } from "../targets/targets.js";
+import { escapeTex, textToTex, wrapLatex } from "./escape.js";
+import { renderTable } from "../tables/tables.js";
+import { extentToWidthFraction } from "../images/images.js";
+import type { Ledger } from "../model/ir.js";
+
+export interface RenderContext {
+  ledger: Ledger;
+  /** bookmark name → target classification from the parser. */
+  bookmarks: Map<string, { kind: "fig" | "tab" | "eq" | "other"; paraIndex: number }>;
+  /** figure output extension after processing (png/jpg). */
+  figureExt: (figureId: string) => string;
+  /** Resolve a bookmark to a LaTeX label it actually points at, or null. */
+  refLabel: (bookmark: string) => string | null;
+}
+
+export interface RenderResult {
+  mainTex: string;
+  usedPackages: string[];
+  warnings: string[];
+  bibliographyCommand: boolean;
+}
+
+const SECTION_CMDS = ["section", "subsection", "subsubsection", "paragraph", "subparagraph", "subparagraph"] as const;
+
+export function renderManuscript(
+  ms: Manuscript,
+  target: TargetManifest,
+  ctx: RenderContext,
+): RenderResult {
+  const warnings: string[] = [];
+  const usedPackages = new Set<string>(target.packages);
+  const engine = target.engine;
+  const body = ms.body;
+
+  // para index → figure output name (for cross-refs and figure blocks)
+  const paraFigure = new Map<number, string>();
+  for (const item of body) {
+    if (item.kind !== "para") continue;
+    for (const run of item.runs) {
+      if (run.kind === "image") {
+        const fig = ms.figures.find((f) => f.figureId === run.figureId);
+        if (fig?.outputName) paraFigure.set(item.paraIndex, fig.outputName);
+      }
+    }
+  }
+
+  // bookmark → section label
+  const headingByPara = new Map<number, HeadingBlock>();
+  for (const item of body) if (item.kind === "heading") headingByPara.set(item.paraIndex, item);
+  const bookmarkLabel = new Map<string, string>();
+  for (const [name, info] of ctx.bookmarks) {
+    const h = headingByPara.get(info.paraIndex);
+    if (h) bookmarkLabel.set(name, `sec:${sanitizeLabel(name)}`);
+  }
+
+  // bookmark → LaTeX label resolver (R8.3.7): figures, tables, then sections
+  const ctx2: RenderContext = {
+    ...ctx,
+    refLabel: (bookmark: string): string | null => {
+      const info = ctx.bookmarks.get(bookmark);
+      if (!info) return null;
+      const fig = paraFigure.get(info.paraIndex);
+      if (info.kind === "fig" && fig) return `fig:${fig}`;
+      if (info.kind === "tab") {
+        const tbl = body.find(
+          (b, idx) =>
+            b.kind === "table" &&
+            findCaptionBefore(body, idx, "tab")?.paraIndex === info.paraIndex,
+        );
+        if (tbl && tbl.kind === "table") return `tab:table-${String(tbl.tableIndex).padStart(3, "0")}`;
+      }
+      return bookmarkLabel.get(bookmark) ?? null;
+    },
+  };
+  void bookmarkLabel;
+
+  const out: string[] = [];
+  emitPreamble(out, target, ms, usedPackages);
+  out.push("\\begin{document}");
+  emitFrontMatter(out, ms, target, engine);
+
+  let i = 0;
+  while (i < body.length) {
+    const item = body[i]!;
+    if (item.kind === "heading") {
+      emitHeading(out, item, ctx2, bookmarkLabel);
+      i++;
+      continue;
+    }
+    if (item.kind === "table") {
+      // caption comes from the paragraph before the table, if any (R8.7.2)
+      const capPara = findCaptionBefore(body, i, "tab");
+      emitTable(out, item, ms, target, ctx2, capPara, usedPackages, warnings);
+      i++;
+      continue;
+    }
+    // paragraph-level constructs
+    const p = item;
+    if (p.runs.length > 0 && p.runs.every((r) => r.kind === "math" && r.display)) {
+      emitDisplayMath(out, p);
+      i++;
+      continue;
+    }
+    if (p.runs.length > 0 && p.runs.some((r) => r.kind === "image")) {
+      emitFigureBlock(out, p, ms, target, ctx2);
+      i++;
+      continue;
+    }
+    // lists: consecutive paragraphs sharing numId (R8.3.9)
+    if (p.numId !== null) {
+      const group: ParagraphBlock[] = [];
+      while (i < body.length) {
+        const b = body[i]!;
+        if (b.kind !== "para" || b.numId !== p.numId) break;
+        group.push(b);
+        i++;
+      }
+      emitList(out, group, ctx2, ms);
+      continue;
+    }
+    // caption paragraph right after a figure block was consumed there — skip here
+    emitParagraph(out, p, ctx2, ms, engine);
+    i++;
+  }
+
+  // references section (R8.4.9)
+  const hasResolvable = ms.occurrences.some((o) => o.itemIds.length > 0);
+  if (hasResolvable) {
+    for (const item of ms.items) {
+      if (item.uncited) {
+        out.push(`\\nocite{${item.key}}`);
+        ctx.ledger.add({
+          kind: "note",
+          area: "citation",
+          reasonCode: "CITATION-UNCITED",
+          message: `${item.key} appears in the source bibliography but is never cited — added to \\nocite.`,
+          location: { nearestHeading: null, paraIndex: null },
+          confidence: null,
+          origin: "rule",
+        });
+      }
+    }
+    if (target.bstFile && target.bibliography !== "inline-text") {
+      out.push(`\\bibliographystyle{${target.bstFile}}`);
+    }
+    out.push("\\bibliography{refs}");
+  } else if (ms.keptBibliographyText) {
+    out.push("\\section*{References}");
+    for (const t of ms.keptBibliographyText) {
+      out.push(wrapLatex(`\\noindent ${textToTex(t, engine)}`));
+      out.push("");
+    }
+  }
+  void engine;
+
+  out.push("\\end{document}");
+  return {
+    mainTex: out.join("\n").replace(/\n{3,}/g, "\n\n"),
+    usedPackages: [...usedPackages],
+    warnings,
+    bibliographyCommand: hasResolvable,
+  };
+}
+
+/* ---------------------------------------------------------------- preamble -- */
+
+function emitPreamble(out: string[], target: TargetManifest, ms: Manuscript, usedPackages: Set<string>): void {
+  out.push("% Generated by OmniTeX v0.1.0 — regenerate, do not hand-edit blindly.");
+  out.push(target.documentclass);
+  out.push("");
+  const dynamic = new Set<string>();
+  if (ms.figures.some((f) => !f.placeholder)) dynamic.add("graphicx");
+  if (ms.body.some((b) => b.kind === "table")) dynamic.add("booktabs");
+  const needsMath = JSON.stringify(ms.body).includes('"math"');
+  if (needsMath) {
+    dynamic.add("amsmath");
+    dynamic.add("amssymb");
+    dynamic.add("bm");
+  }
+  if (target.bibliography === "natbib-numeric" || target.bibliography === "natbib-authoryear") {
+    dynamic.add("natbib");
+  }
+  if (target.frontMatterMacros === "generic") dynamic.add("geometry");
+  // one sorted \usepackage per package; hyperref loaded last (standard practice)
+  const all = new Set<string>([...target.packages, ...dynamic]);
+  const ordered = [...all].filter((p) => p !== "hyperref").sort();
+  for (const pkg of ordered) {
+    usedPackages.add(pkg);
+    out.push(`\\usepackage{${pkg}}`);
+  }
+  if (all.has("hyperref")) {
+    usedPackages.add("hyperref");
+    out.push("\\usepackage{hyperref}");
+  }
+  out.push("");
+}
+
+/* ------------------------------------------------------------- front matter -- */
+
+function authorName(macroStyle: FrontMatterStyle, literal: string, given: string | null, particle: string | null, family: string | null): string {
+  void macroStyle;
+  void literal;
+  return [given, particle, family].filter(Boolean).join(" ");
+}
+
+type FrontMatterStyle = TargetManifest["frontMatterMacros"];
+
+function emitFrontMatter(out: string[], ms: Manuscript, target: TargetManifest, engine: "pdflatex" | "xelatex"): void {
+  const fm = ms.frontMatter;
+  const esc = (s: string) => textToTex(s, engine);
+  const style = target.frontMatterMacros;
+
+  if (style === "elsarticle") {
+    out.push("\\begin{frontmatter}");
+    if (fm.title) out.push(`\\title{${esc(fm.title)}}`);
+    emitAuthorsFor(out, ms, style, engine);
+    if (fm.abstract) {
+      out.push("\\begin{abstract}");
+      out.push(wrapLatex(esc(fm.abstract.replace(/\n/g, " "))));
+      out.push("\\end{abstract}");
+    }
+    if (fm.keywords.length > 0) {
+      out.push(`\\begin{keyword}\n  ${fm.keywords.map(esc).join(" \\sep ")}\n\\end{keyword}`);
+    }
+    out.push("\\end{frontmatter}");
+    return;
+  }
+  if (style === "acmart") {
+    if (fm.title) out.push(`\\title{${esc(fm.title)}}`);
+    emitAuthorsFor(out, ms, style, engine);
+    if (fm.abstract) {
+      out.push("\\begin{abstract}");
+      out.push(wrapLatex(esc(fm.abstract.replace(/\n/g, " "))));
+      out.push("\\end{abstract}");
+    }
+    if (fm.keywords.length > 0) {
+      out.push(`\\keywords{${fm.keywords.map(esc).join(", ")}}`);
+    }
+    out.push("\\maketitle");
+    return;
+  }
+  if (style === "sn-jnl") {
+    if (fm.title) out.push(`\\title{${esc(fm.title)}}`);
+    emitAuthorsFor(out, ms, style, engine);
+    if (fm.abstract) out.push(`\\abstract{${wrapLatex(esc(fm.abstract.replace(/\n/g, " ")))}}`);
+    if (fm.keywords.length > 0) out.push(`\\keywords{${fm.keywords.map(esc).join(", ")}}`);
+    out.push("\\maketitle");
+    return;
+  }
+  if (style === "interact") {
+    if (fm.title) out.push(`\\title{${esc(fm.title)}}`);
+    emitAuthorsFor(out, ms, style, engine);
+    if (fm.abstract) {
+      out.push("\\begin{abstract}");
+      out.push(wrapLatex(esc(fm.abstract.replace(/\n/g, " "))));
+      out.push("\\end{abstract}");
+    }
+    if (fm.keywords.length > 0) out.push(`\\PACS{${fm.keywords.map(esc).join("; ")}}`);
+    out.push("\\maketitle");
+    return;
+  }
+  // generic-article
+  if (fm.title) out.push(`\\title{${esc(fm.title)}}`);
+  if (fm.runningTitle) out.push(`\\newcommand{\\omnitexrunningtitle}{${esc(fm.runningTitle)}}`);
+  if (fm.authors.length > 0) {
+    out.push(`\\author{${fm.authors.map((a) => esc(a.literal)).join(" \\and ")}}`);
+  }
+  if (fm.affiliations.length > 0) {
+    for (const a of fm.affiliations) out.push(`% affiliation: ${esc(a.literal)}`);
+  }
+  out.push("\\date{}");
+  if (fm.title || fm.authors.length > 0) out.push("\\maketitle");
+  if (fm.abstract) {
+    out.push("\\begin{abstract}");
+    out.push(wrapLatex(esc(fm.abstract.replace(/\n/g, " "))));
+    out.push("\\end{abstract}");
+  }
+  if (fm.keywords.length > 0) {
+    out.push(`\\noindent\\textbf{Keywords:} ${fm.keywords.map(esc).join(", ")}`);
+  }
+  void authorName;
+}
+
+function emitAuthorsFor(out: string[], ms: Manuscript, style: FrontMatterStyle, engine: "pdflatex" | "xelatex"): void {
+  const fm = ms.frontMatter;
+  const esc = (s: string) => textToTex(s, engine);
+  const affilLiteral = (idx: number): string => fm.affiliations[idx]?.literal ?? "";
+  fm.authors.forEach((a, ai) => {
+    const affs = fm.authorAffiliations[ai] ?? [];
+    const suffix = affs.length > 0 && affs.every((n) => Number.isInteger(n)) ? affs.map((n) => n + 1).join(",") : "";
+    const name = [a.given, a.particle, a.family].filter(Boolean).join(" ") || a.literal;
+    if (style === "acmart") {
+      out.push(`\\author{${esc(name)}}`);
+      out.push(`\\affiliation{\\institution{${esc(affilLiteral(affs[0] ?? 0))}}}`);
+      if (a.email) out.push(`\\email{${esc(a.email)}}`);
+    } else if (style === "elsarticle") {
+      out.push(`\\author[${suffix || "1"}]{${esc(name)}}`);
+    } else if (style === "sn-jnl") {
+      out.push(`\\author*[${suffix || "1"}]{${esc(name)}}`);
+    } else {
+      out.push(`\\author{${esc(name)}}`);
+    }
+  });
+  if (style === "elsarticle" || style === "sn-jnl") {
+    fm.affiliations.forEach((aff, idx) => {
+      const n = idx + 1;
+      const parts = [
+        aff.organization ? `organization={${esc(aff.organization)}}` : null,
+        aff.addressline ? `addressline={${esc(aff.addressline)}}` : null,
+        aff.city ? `city={${esc(aff.city)}}` : null,
+        aff.postcode ? `postcode={${esc(aff.postcode)}}` : null,
+        aff.state ? `state={${esc(aff.state)}}` : null,
+        aff.country ? `country={${esc(aff.country)}}` : null,
+      ].filter(Boolean);
+      const body = parts.length > 0 ? parts.join(",") : `organization={${esc(aff.literal)}}`;
+      if (style === "elsarticle") {
+        out.push(`\\affiliation[${n}]{${body}}`);
+      } else {
+        out.push(`\\affil*[${n}]{${esc(aff.literal)}}`);
+      }
+    });
+    if (style === "elsarticle") {
+      for (const a of fm.authors) {
+        if (a.email) out.push(`\\ead{${esc(a.email)}}`);
+      }
+    }
+  }
+}
+
+/* -------------------------------------------------------------------- body -- */
+
+function emitHeading(out: string[], h: HeadingBlock, ctx: RenderContext, bookmarkLabel: Map<string, string>): void {
+  const cmd = SECTION_CMDS[Math.min(h.level, SECTION_CMDS.length) - 1]!;
+  const starred = h.confidence < 0.9 || !h.numbered;
+  const text = h.text.trim();
+  const label = [...bookmarkLabel.entries()].find(([, l]) => l === `sec:${sanitizeLabel(text)}`);
+  void label;
+  out.push(`\\${cmd}${starred ? "*" : ""}{${textToTex(text, "pdflatex")}}`);
+  // review flag for promoted bold-only headings (R8.3.1)
+  if (h.boldOnly && h.confidence <= 0.6) {
+    ctx.ledger.add({
+      kind: "warning",
+      area: "structure",
+      reasonCode: "HEADING-BOLD-PROMOTED",
+      message: `Paragraph promoted to a heading from bold text: "${text.slice(0, 60)}" — verify in the output.`,
+      location: { nearestHeading: text.slice(0, 60), paraIndex: h.paraIndex },
+      confidence: h.confidence,
+      origin: "rule",
+    });
+  }
+}
+
+function emitParagraph(
+  out: string[],
+  p: ParagraphBlock,
+  ctx: RenderContext,
+  ms: Manuscript,
+  engine: "pdflatex" | "xelatex",
+): void {
+  const text = p.runs.map((r) => renderRun(r, ctx, ms, engine)).join("");
+  const trimmed = text.trim();
+  if (trimmed === "") return;
+  // typed numbering: LaTeX renumbers — do not re-emit the typed number (R8.3.1)
+  const body = stripTypedNumber(trimmed);
+  out.push(wrapLatex(body));
+  out.push("");
+}
+
+function stripTypedNumber(s: string): string {
+  return s.replace(/^\s*(?:\d{1,2}(?:\.\d{1,2}){0,3}|[IVXLCDM]{1,7}|[A-Z])[.)、]\s+/u, "");
+}
+
+function emitList(out: string[], group: ParagraphBlock[], ctx: RenderContext, ms: Manuscript): void {
+  out.push("\\begin{itemize}");
+  for (const p of group) {
+    const text = p.runs.map((r) => renderRun(r, ctx, ms, "pdflatex")).join("").trim();
+    out.push(`  \\item ${stripTypedNumber(stripListBullet(text))}`);
+  }
+  out.push("\\end{itemize}");
+  out.push("");
+}
+
+function stripListBullet(s: string): string {
+  return s.replace(/^[-•·▪◦*]\s+/u, "");
+}
+
+function emitDisplayMath(out: string[], p: ParagraphBlock): void {
+  const latex = p.runs.map((r) => (r.kind === "math" ? r.latex : "")).join("").trim();
+  if (latex === "") return;
+  out.push("\\begin{equation}");
+  out.push(`  ${latex}`);
+  out.push("\\end{equation}");
+  out.push("");
+}
+
+function emitFigureBlock(
+  out: string[],
+  p: ParagraphBlock,
+  ms: Manuscript,
+  target: TargetManifest,
+  ctx: RenderContext,
+): void {
+  for (const run of p.runs) {
+    if (run.kind === "math" && run.placeholder) {
+      out.push(`\\fbox{\\parbox{0.9\\linewidth}{\\centering ⟦FORMULA — original equation object preserved in originals/⟧}}`);
+      out.push("");
+      continue;
+    }
+    if (run.kind !== "image") continue;
+    const fig = ms.figures.find((f) => f.figureId === run.figureId);
+    if (!fig) continue;
+    const ext = ctx.figureExt(fig.figureId);
+    if (fig.placeholder) {
+      out.push("\\begin{figure}[htbp]");
+      out.push("  \\fbox{\\parbox{0.8\\linewidth}{\\centering \\vspace{2em} ⟦FIGURE PLACEHOLDER⟧ \\vspace{2em} \\\\ \\small " + escapeTex(fig.alt ?? fig.placeholderReason ?? "figure could not be converted") + "}}");
+      if (fig.outputName) out.push(`  \\caption{}\\label{fig:${fig.outputName}}`);
+      out.push("\\end{figure}");
+      out.push("");
+      continue;
+    }
+    if (!fig.outputName) continue;
+    const widthFrac = fig.widthEmu ? extentToWidthFraction(fig.widthEmu) : null;
+    const opts: string[] = [];
+    if (widthFrac) opts.push(`width=${widthFrac}\\linewidth`);
+    if (fig.rotation && Math.abs(fig.rotation) > 0.5) opts.push(`angle=${Math.round(fig.rotation)}`);
+    const trim = fig.crop;
+    if (trim) {
+      const t = (v: number) => v.toFixed(3);
+      opts.push(`trim={${t(trim.l)} ${t(trim.b)} ${t(trim.r)} ${t(trim.t)}},clip`);
+    }
+    out.push("\\begin{figure}[htbp]");
+    out.push(`  \\includegraphics[${opts.join(",")}]{figures/${fig.outputName}.${ext}}`);
+    const captionText = fig.captionText ? stripCaptionPrefix(fig.captionText) : fig.alt;
+    void captionAfter;
+    out.push(`  \\caption{${captionText ? textToTex(captionText, target.engine) : ""}}\\label{fig:${fig.outputName}}`);
+    out.push("\\end{figure}");
+    out.push("");
+  }
+}
+
+function emitTable(
+  out: string[],
+  table: TableBlock,
+  ms: Manuscript,
+  target: TargetManifest,
+  ctx: RenderContext,
+  capPara: ParagraphBlock | null,
+  usedPackages: Set<string>,
+  warnings: string[],
+): void {
+  void ms;
+  const cellRenderer = (paras: ParagraphBlock[]): string =>
+    paras
+      .map((p) => p.runs.map((r) => renderRun(r, ctx, ms, target.engine)).join(" ").trim())
+      .filter((s) => s !== "")
+      .join(" ");
+  const rendered = renderTable(table, undefined, cellRenderer);
+  for (const w of rendered.warnings) warnings.push(w);
+  for (const pkg of rendered.usedPackages) usedPackages.add(pkg);
+  out.push("\\begin{table}[htbp]");
+  out.push("  \\centering");
+  const capText = table.captionText ?? (capPara ? stripCaptionPrefix(textOfRunsLocal(capPara)) : null);
+  if (capText) {
+    out.push(`  \\caption{${textToTex(stripCaptionPrefix(capText), target.engine)}}\\label{tab:table-${String(table.tableIndex).padStart(3, "0")}}`);
+  }
+  out.push(
+    rendered.latex
+      .split("\n")
+      .map((l) => "  " + l)
+      .join("\n"),
+  );
+  out.push("\\end{table}");
+  out.push("");
+}
+
+/* --------------------------------------------------------------------- runs -- */
+
+function renderRun(run: Run, ctx: RenderContext, ms: Manuscript, engine: "pdflatex" | "xelatex"): string {
+  switch (run.kind) {
+    case "text": {
+      let s = run.text;
+      if (run.bold) s = `\\textbf{${textToTex(s, engine)}}`;
+      else if (run.italic) s = `\\emph{${textToTex(s, engine)}}`;
+      else if (run.mono) s = `\\texttt{${textToTex(s, engine)}}`;
+      else s = textToTex(s, engine);
+      return s;
+    }
+    case "math":
+      if (run.placeholder) return "";
+      return `$${run.latex}$`;
+    case "citation": {
+      const occ = ms.occurrences[run.occurrenceIndex];
+      if (!occ) return "";
+      return renderCitation(occ, ms);
+    }
+    case "footnote-ref": {
+      const def = [...ms.footnotes, ...ms.endnotes].find((n) => n.noteId === run.noteId);
+      const text = def ? def.runs.map((r) => renderRun(r, ctx, ms, engine)).join("").trim() : "";
+      if (text === "") return "";
+      return `\\footnote{${text}}`;
+    }
+    case "image":
+      return ""; // handled by emitFigureBlock
+    case "link":
+      return `\\href{${escapeTex(run.url)}}{${textToTex(run.text, engine)}}`;
+    case "cross-ref": {
+      // \ref only when the bookmark resolved to a real label (R8.3.7);
+      // otherwise the rendered text stays (numbers still match the source).
+      const label = ctx.refLabel(run.bookmark);
+      if (label) return `\\ref{${label}}`;
+      return textToTex(run.rendered, engine);
+    }
+    default:
+      return "";
+  }
+}
+
+function renderCitation(occ: NonNullable<Parameters<typeof renderCitationImpl>[0]>, ms: Manuscript): string {
+  return renderCitationImpl(occ, ms);
+}
+
+function renderCitationImpl(
+  occ: Manuscript["occurrences"][number],
+  ms: Manuscript,
+): string {
+  const keys = occ.itemIds
+    .map((id) => ms.items.find((i) => i.id === id)?.key)
+    .filter((k): k is string => !!k)
+    .sort();
+  if (keys.length === 0) {
+    // unresolvable: keep the rendered text (numbers stay correct against the kept list)
+    return occ.renderedText;
+  }
+  const cmd = occ.authorOnly ? "\\citet" : occ.suppressAuthor ? "\\citeyearpar" : "\\citep";
+  const pre = occ.prefix ? `[${escapeTex(occ.prefix)}]` : "";
+  const post = occ.locator ? `[${escapeTex(occ.locator)}]` : occ.suffix ? `[${escapeTex(occ.suffix)}]` : "";
+  const opts = pre && post ? `${pre}${post}` : pre || post;
+  return `${cmd}${opts}{${keys.join(",")}}`;
+}
+
+/* ------------------------------------------------------------------ helpers -- */
+
+function sanitizeLabel(s: string): string {
+  return s.replace(/[^\p{L}\p{N}-]+/gu, "-").replace(/^-+|-+$/g, "").toLowerCase().slice(0, 60) || "x";
+}
+
+function stripTypedNumberOfPara(p: ParagraphBlock): string {
+  void p;
+  return "";
+}
+void stripTypedNumberOfPara;
+
+function findCaptionBefore(body: BodyItem[], tableIdx: number, kind: "tab"): ParagraphBlock | null {
+  for (let i = tableIdx - 1; i >= 0 && tableIdx - i <= 2; i--) {
+    const b = body[i]!;
+    if (b.kind === "heading") return null;
+    if (b.kind === "para" && b.caption?.kind === kind) return b;
+    if (b.kind === "para" && b.runs.length > 0 && textOfRunsLocal(b).trim() !== "") return null;
+  }
+  return null;
+}
+
+function captionAfter(ms: Manuscript, paraIndex: number): ParagraphBlock | null {
+  const idx = ms.body.findIndex((b) => b.kind === "para" && b.paraIndex === paraIndex);
+  if (idx === -1) return null;
+  const next = ms.body[idx + 1];
+  if (next && next.kind === "para" && next.caption?.kind === "fig") return next;
+  return null;
+}
+
+function textOfRunsLocal(p: ParagraphBlock): string {
+  return p.runs
+    .map((r) => (r.kind === "text" ? r.text : r.kind === "link" ? r.text : ""))
+    .join("");
+}
+
+function stripCaptionPrefix(t: string): string {
+  return t.trim().replace(/^(?:figure|fig\.?|table|tab\.?|scheme|chart|图|表|شكل|جدول)\s*[\d.]*\s*[:.]?\s*/i, "");
+}

@@ -1,0 +1,22 @@
+{
+  "id": "sn-jnl",
+  "name": "Springer Nature (sn-jnl)",
+  "publisher": "Springer Nature",
+  "engine": "pdflatex",
+  "documentclass": "\\documentclass[sn-basic,pdflatex]{sn-jnl}",
+  "clsBundled": false,
+  "clsUpstream": {
+    "url": "https://www.springernature.com/gp/authors/campaigns/latex-author-support",
+    "licence": "LPPL 1.3c (per class header; confirm in the official zip)",
+    "note": "Bring-your-own: import sn-jnl.cls and the sn-*.bst you received with the journal template. Hash-checked at import."
+  },
+  "texLiveRequirement": "2018",
+  "packages": [],
+  "bibliography": "class-native",
+  "bstFile": "sn-basic",
+  "frontMatterMacros": "sn-jnl",
+  "notes": [
+    "eJP needs the pdflatex option (E7); it is fixed in the document class line.",
+    "Only TeX Live 2018-era packages are requested in the preamble."
+  ]
+}

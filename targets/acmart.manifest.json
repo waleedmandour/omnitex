@@ -1,0 +1,22 @@
+{
+  "id": "acmart",
+  "name": "ACM (acmart)",
+  "publisher": "ACM",
+  "engine": "xelatex",
+  "documentclass": "\\documentclass[sigconf,review]{acmart}",
+  "clsBundled": true,
+  "clsUpstream": {
+    "url": "https://ctan.org/pkg/acmart",
+    "licence": "LPPL 1.3c",
+    "note": "Bundled class files carry their own licence headers; THIRD_PARTY_NOTICES.md lists versions."
+  },
+  "texLiveRequirement": "2022+",
+  "packages": [],
+  "bibliography": "class-native",
+  "bstFile": "ACM-Reference-Format",
+  "frontMatterMacros": "acmart",
+  "notes": [
+    "acmart REQUIRES XeLaTeX for CJK/complex scripts and defaults to it here (E2/E9).",
+    "review + anonymous options belong to the authors to set at submission time."
+  ]
+}

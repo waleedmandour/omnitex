@@ -1,0 +1,10 @@
+node_modules/
+dist/
+build/
+coverage/
+*.log
+.DS_Store
+# Real manuscripts must never be committed (brief §9 Phase 0, CI guard).
+*.docx
+!examples/*.docx
+!tests/fixtures-synthetic/*.docx

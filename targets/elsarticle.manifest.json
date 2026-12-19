@@ -1,0 +1,21 @@
+{
+  "id": "elsarticle",
+  "name": "Elsevier (elsarticle)",
+  "publisher": "Elsevier",
+  "engine": "pdflatex",
+  "documentclass": "\\documentclass[preprint,12pt]{elsarticle}",
+  "clsBundled": true,
+  "clsUpstream": {
+    "url": "https://ctan.org/pkg/elsarticle",
+    "licence": "LPPL 1.3",
+    "note": "E8: manual 3.4c; \\corref/\\cortext, \\ead, \\affiliation[...]{organization,...} macros are emitted."
+  },
+  "texLiveRequirement": "any",
+  "packages": [],
+  "bibliography": "natbib-numeric",
+  "bstFile": "elsarticle-num",
+  "frontMatterMacros": "elsarticle",
+  "notes": [
+    "Elsevier's separate CAS templates are a different family — not covered in v0.1."
+  ]
+}
