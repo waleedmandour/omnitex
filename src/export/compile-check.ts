@@ -73,6 +73,10 @@ function candidateDirs(anchor: string): string[] {
     join(dir, "Resources"),
     join(dir, "..", "resources"),
     join(dir, "..", "Resources"),
+    // deb/AppImage resource layouts (Tauri v2): /usr/lib/<productName>
+    join(dir, "..", "lib", "OmniTeX"),
+    join(dir, "..", "lib", "com.waleedmandour.omnitex"),
+    join(dir, "..", "lib"),
   ];
 }
 
@@ -130,7 +134,7 @@ export function resolveOfflineEngine(opts: { tectonic?: string | undefined; bund
       const enginePath = join(exeDir, sibling);
       const bundle = firstExisting([
         process.env.OMNITEX_BUNDLE,
-        ...candidateDirs(exeDir).map((d) => join(d, "bundle.tar")),
+        ...candidateDirs(enginePath).map((d) => join(d, "bundle.tar")),
       ]);
       if (bundle) return { engine: { engine: "tectonic", enginePath, bundlePath: bundle }, reason: "" };
     }

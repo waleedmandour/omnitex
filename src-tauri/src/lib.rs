@@ -111,8 +111,13 @@ async fn run_convert(
             ("x86_64-unknown-linux-gnu", "")
         };
         if let Some(exe_dir) = app.path().executable_dir().ok() {
-            let engine_path = exe_dir.join(format!("tectonic-{triple}{ext}"));
-            if engine_path.exists() {
+            // Windows keeps the -<triple>.exe suffix; deb/macOS installs strip
+            // it (usr/bin/tectonic, Contents/MacOS/tectonic).
+            let candidates = [
+                exe_dir.join(format!("tectonic-{triple}{ext}")),
+                exe_dir.join(format!("tectonic{ext}")),
+            ];
+            if let Some(engine_path) = candidates.into_iter().find(|c| c.exists()) {
                 args.push("--tectonic".into());
                 args.push(engine_path.to_string_lossy().into_owned());
             }
