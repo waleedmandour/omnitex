@@ -5,10 +5,10 @@
  * @yao-pkg/pkg, named for the host target triple (or OMNITEX_SIDECAR_TRIPLE —
  * the release CI sets it on the macOS Intel cross-compile leg):
  *
- *   x86_64-pc-windows-msvc.exe   ← node20-win-x64
- *   aarch64-apple-darwin         ← node20-macos-arm64
- *   x86_64-apple-darwin          ← node20-macos-x64
- *   x86_64-unknown-linux-gnu     ← node20-linux-x64
+ *   x86_64-pc-windows-msvc.exe   ← node22-win-x64
+ *   aarch64-apple-darwin         ← node22-macos-arm64
+ *   x86_64-apple-darwin          ← node22-macos-x64
+ *   x86_64-unknown-linux-gnu     ← node22-linux-x64
  *
  * The binary keeps the core's zero-network guarantee: it is the same CLI,
  * simply frozen with its runtime.
@@ -22,10 +22,10 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const OUT_DIR = join(ROOT, "src-tauri", "binaries");
 
 const TRIPLES = {
-  "x86_64-pc-windows-msvc": { pkg: "node20-win-x64", ext: ".exe" },
-  "aarch64-apple-darwin": { pkg: "node20-macos-arm64", ext: "" },
-  "x86_64-apple-darwin": { pkg: "node20-macos-x64", ext: "" },
-  "x86_64-unknown-linux-gnu": { pkg: "node20-linux-x64", ext: "" },
+  "x86_64-pc-windows-msvc": { pkg: "node22-win-x64", ext: ".exe" },
+  "aarch64-apple-darwin": { pkg: "node22-macos-arm64", ext: "" },
+  "x86_64-apple-darwin": { pkg: "node22-macos-x64", ext: "" },
+  "x86_64-unknown-linux-gnu": { pkg: "node22-linux-x64", ext: "" },
 };
 
 function hostTriple() {
