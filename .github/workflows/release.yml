@@ -61,8 +61,8 @@ jobs:
           - platform: ubuntu-22.04
             args: ""
             sidecar_triple: ""
-            tectonic_triple: "x86_64-unknown-linux-musl"
-            tectonic_asset: "tectonic-0.15.0-x86_64-unknown-linux-musl.tar.gz"
+            tectonic_triple: "x86_64-unknown-linux-gnu"
+            tectonic_asset: "tectonic-0.15.0-x86_64-unknown-linux-gnu.tar.gz"
 
     runs-on: ${{ matrix.platform }}
     steps:
@@ -125,9 +125,15 @@ jobs:
           mkdir -p src-tauri/binaries src-tauri/resources
           case "${{ matrix.tectonic_asset }}" in
             *.tar.gz) tar -xzf /tmp/tectonic-archive -C /tmp ;;
-            *.zip)    tar -xf /tmp/tectonic-archive -C /tmp ;;
+            *.zip)
+              # GNU tar (git-bash on Windows) cannot read zip archives.
+              mv /tmp/tectonic-archive tectonic-archive.zip
+              powershell.exe -NoProfile -Command "Expand-Archive -Path 'tectonic-archive.zip' -DestinationPath 'tectonic-extract' -Force"
+              find tectonic-extract -name 'tectonic.exe' -exec mv {} /tmp/tectonic.exe \;
+              rm -rf tectonic-extract tectonic-archive.zip
+              ;;
           esac
-          mv /tmp/tectonic${EXT} "src-tauri/binaries/tectonic-${{ matrix.tectonic_triple }}${EXT}"
+          mv "/tmp/tectonic${EXT}" "src-tauri/binaries/tectonic-${{ matrix.tectonic_triple }}${EXT}"
           chmod +x "src-tauri/binaries/tectonic-${{ matrix.tectonic_triple }}${EXT}"
           "src-tauri/binaries/tectonic-${{ matrix.tectonic_triple }}${EXT}" --version
           curl -sL --retry 5 -o src-tauri/resources/bundle.tar \
