@@ -86,7 +86,10 @@ jobs:
       - name: Offline PDF smoke (--pdf with the pinned curated bundle)
         run: |
           curl -sL -o omnitex-tectonic-bundle.zip "https://github.com/waleedmandour/omnitex/releases/download/bundle-v1/omnitex-tectonic-bundle.zip"
-          grep 'omnitex-tectonic-bundle' src/pdf-engine/bundle.sha256 | sha256sum -c -
+          EXPECTED=$(grep 'omnitex-tectonic-bundle' src/pdf-engine/bundle.sha256 | cut -d' ' -f1)
+          ACTUAL=$( (sha256sum omnitex-tectonic-bundle.zip 2>/dev/null || shasum -a 256 omnitex-tectonic-bundle.zip) | cut -d' ' -f1)
+          if [ "$EXPECTED" != "$ACTUAL" ]; then echo "bundle sha256 mismatch: $ACTUAL"; exit 1; fi
+          echo "bundle sha256 verified: $ACTUAL"
           node dist/cli/omnitex.js convert examples/hello-manuscript.docx --target generic-article --out build/pdf-smoke --pdf
           test -f build/pdf-smoke/project/main.pdf
           echo "pdf bytes: $(stat -c%s build/pdf-smoke/project/main.pdf)"
