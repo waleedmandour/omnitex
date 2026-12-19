@@ -152,7 +152,7 @@ jobs:
             echo "pdf[$t]: $(wc -c < "build/pdf-smoke-$t/project/main.pdf") bytes"
           done
         env:
-          OMNITEX_TECTONIC: ${{ github.workspace }}/src-tauri/binaries/tectonic-${{ matrix.tectonic_triple }}${{ endsWith(matrix.tectonic_triple, 'windows') && '.exe' || '' }}
+          OMNITEX_TECTONIC: ${{ github.workspace }}/src-tauri/binaries/tectonic-${{ matrix.tectonic_triple }}${{ contains(matrix.tectonic_triple, 'windows') && '.exe' || '' }}
           OMNITEX_BUNDLE: ${{ github.workspace }}/src-tauri/resources/bundle.tar
 
       - name: Derive release flavor from the tag
