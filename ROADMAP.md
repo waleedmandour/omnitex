@@ -38,7 +38,10 @@ requirements where possible.
 
 ## v0.3 — desktop shell (Phase 1 continuation)
 
-- **Shipped in v0.1.0**: the Tauri v2 shell (Open → Review → Export)
+- **Shipped in v0.1.0**: the Tauri v2 shell (Open → Review → Export),
+  the built-in offline PDF preview (bundled tectonic + curated TeX
+  bundle, R8.12), and the author-designed app icon with an About/citation
+  dialog (Zenodo DOI 10.5281/zenodo.25427037)
   around the headless core with the `omnitex-cli` sidecar — see
   docs/UI_PLAN.md and .github/workflows/release.yml (Windows .exe/.msi,
   macOS arm64 + x86 .dmg, Linux .deb/.AppImage).

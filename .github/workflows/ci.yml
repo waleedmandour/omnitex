@@ -83,3 +83,12 @@ jobs:
             echo "=== target: $t ==="
             node dist/cli/omnitex.js convert examples/hello-manuscript.docx --target "$t" --out "build/ci-$t" --compile-check
           done
+      - name: Offline PDF smoke (--pdf with the pinned curated bundle)
+        run: |
+          curl -sL -o omnitex-tectonic-bundle.zip "https://github.com/waleedmandour/omnitex/releases/download/bundle-v1/omnitex-tectonic-bundle.zip"
+          grep 'omnitex-tectonic-bundle' src/pdf-engine/bundle.sha256 | sha256sum -c -
+          node dist/cli/omnitex.js convert examples/hello-manuscript.docx --target generic-article --out build/pdf-smoke --pdf
+          test -f build/pdf-smoke/project/main.pdf
+          echo "pdf bytes: $(stat -c%s build/pdf-smoke/project/main.pdf)"
+        env:
+          OMNITEX_BUNDLE: ${{ github.workspace }}/omnitex-tectonic-bundle.zip

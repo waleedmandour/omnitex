@@ -1,0 +1,7 @@
+# Pinned curated TeX bundle for the built-in offline PDF preview.
+# Built from the tectonic default bundle (tlextras-2022.0r0, default_bundle_v33):
+# every file the engine fetched while compile-validating all 7 journal targets
+# (hello + stress manuscripts), plus same-family closure (fonts, encodings,
+# hyphenation). 6192 entries incl. SHA256SUM; ~60 MB.
+# Rebuild: scripts/build_curated_bundle.py (see repo docs).
+fe313fd17bdd90259a14d9c3b5d8dcb2f5de86328c4533cf6199c3c1ec37a40b  omnitex-tectonic-bundle.zip

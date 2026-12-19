@@ -33,3 +33,22 @@ The functional specification (R8.1–R8.11, phases, errata) comes from the
 *GalleyTeX Desktop build brief* by Waleed Abumandour (2026-12-19). The brief
 describes an upstream project (© Li Zhou) whose code is **not** included
 here; see docs/ADR/0001.
+
+## Tectonic (bundled PDF engine, desktop app only)
+
+The Windows/macOS/Linux installers bundle the `tectonic` 0.15.0 engine
+binary, © 2015–2026 the Tectonic Project (MIT licence,
+https://tectonic-typesetting.github.io). It is invoked with a local bundle
+file; OmniTeX's core contains no HTTP client and tectonic is never pointed
+at a network bundle.
+
+## Curated TeX bundle (bundled resource, desktop app only)
+
+`bundle.tar` (shipped inside the installers) is a curated subset of the
+tectonic default bundle (tlextras-2022.0r0, TeX Live 2022 derived), built by
+harvesting exactly the files the engine fetches while compile-validating all
+seven journal targets, plus same-family closure. TeX Live and its packages
+are distributed under LPPL and other free licences (see
+https://tug.org/texlive/license.html); no OmniTeX-specific modifications are
+made to package contents. The subset and its provenance are pinned in
+`src/pdf-engine/bundle.sha256`.

@@ -1,10 +1,12 @@
-//! OmniTeX desktop shell (v0.1 pre-release).
+//! OmniTeX desktop shell.
 //!
 //! Thin Tauri 2 wrapper around the DOM-free TypeScript core: the conversion
 //! engine ships as a `omnitex-cli` sidecar binary (built from
 //! `dist/cli/omnitex.js` by `scripts/build-sidecar.mjs`), and the Rust side
 //! only spawns it and returns JSON. Zero network in both layers — the CLI
-//! core contains no HTTP client at all.
+//! core contains no HTTP client at all. The bundled PDF engine (tectonic,
+//! also an externalBin) and the curated TeX bundle (a Tauri resource) are
+//! passed to the sidecar as explicit paths when PDF creation is requested.
 
 use serde_json::Value;
 use tauri::Manager;
@@ -37,7 +39,7 @@ fn slice_json(stdout: &str) -> Result<Value, String> {
 }
 
 /// Run the sidecar with args and return (parsed JSON, combined error tail).
-async fn run_cli(app: &tauri::AppHandle, args: &[&str]) -> Result<Value, String> {
+async fn run_cli(app: &tauri::AppHandle, args: &[String]) -> Result<Value, String> {
     let output = app
         .shell()
         .sidecar("omnitex-cli")
@@ -66,7 +68,7 @@ async fn run_cli(app: &tauri::AppHandle, args: &[&str]) -> Result<Value, String>
 
 #[tauri::command]
 async fn run_preflight(app: tauri::AppHandle, path: String) -> Result<Value, String> {
-    run_cli(&app, &["preflight", &path, "--json"]).await
+    run_cli(&app, &["preflight".into(), path, "--json".into()]).await
 }
 
 #[tauri::command]
@@ -76,22 +78,52 @@ async fn run_convert(
     target: String,
     out_dir: String,
     zip: bool,
-    compile_check: bool,
+    create_pdf: bool,
 ) -> Result<Value, String> {
-    let mut args: Vec<&str> = vec![
-        "convert",
-        path.as_str(),
-        "--target",
-        target.as_str(),
-        "--out",
-        out_dir.as_str(),
-        "--json",
+    let mut args: Vec<String> = vec![
+        "convert".into(),
+        path,
+        "--target".into(),
+        target,
+        "--out".into(),
+        out_dir,
+        "--json".into(),
     ];
     if zip {
-        args.push("--zip");
+        args.push("--zip".into());
     }
-    if compile_check {
-        args.push("--compile-check");
+    if create_pdf {
+        args.push("--pdf".into());
+        // The bundled engine (Tauri externalBin) and the curated TeX bundle
+        // (Tauri resource) are passed as explicit paths so the sidecar never
+        // has to guess the installer layout. Each is existence-checked: if a
+        // piece is missing the sidecar skips the PDF with a clear message
+        // instead of failing.
+        let (triple, ext) = if cfg!(target_os = "windows") {
+            ("x86_64-pc-windows-msvc", ".exe")
+        } else if cfg!(target_os = "macos") {
+            if cfg!(target_arch = "aarch64") {
+                ("aarch64-apple-darwin", "")
+            } else {
+                ("x86_64-apple-darwin", "")
+            }
+        } else {
+            ("x86_64-unknown-linux-gnu", "")
+        };
+        if let Some(exe_dir) = app.path().executable_dir().ok() {
+            let engine_path = exe_dir.join(format!("tectonic-{triple}{ext}"));
+            if engine_path.exists() {
+                args.push("--tectonic".into());
+                args.push(engine_path.to_string_lossy().into_owned());
+            }
+        }
+        if let Ok(res_dir) = app.path().resource_dir() {
+            let bundle_path = res_dir.join("bundle.tar");
+            if bundle_path.exists() {
+                args.push("--bundle".into());
+                args.push(bundle_path.to_string_lossy().into_owned());
+            }
+        }
     }
     run_cli(&app, &args).await
 }

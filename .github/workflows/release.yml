@@ -41,20 +41,28 @@ jobs:
           - platform: windows-latest
             args: ""
             sidecar_triple: ""
+            tectonic_triple: "x86_64-pc-windows-msvc"
+            tectonic_asset: "tectonic-0.15.0-x86_64-pc-windows-msvc.zip"
           # macOS Apple Silicon (macos-latest is arm64).
           - platform: macos-latest
             args: ""
             sidecar_triple: ""
+            tectonic_triple: "aarch64-apple-darwin"
+            tectonic_asset: "tectonic-0.15.0-aarch64-apple-darwin.tar.gz"
           # macOS Intel, cross-compiled on the arm64 runner (the macos-13
           # Intel queue proved unreliable for ScholarScribe). The sidecar is
           # a pure-JS pkg build, so we cross-target it the same way.
           - platform: macos-latest
             args: "--target x86_64-apple-darwin"
             sidecar_triple: "x86_64-apple-darwin"
+            tectonic_triple: "x86_64-apple-darwin"
+            tectonic_asset: "tectonic-0.15.0-x86_64-apple-darwin.tar.gz"
           # Linux x64 — produces .deb and .AppImage.
           - platform: ubuntu-22.04
             args: ""
             sidecar_triple: ""
+            tectonic_triple: "x86_64-unknown-linux-musl"
+            tectonic_asset: "tectonic-0.15.0-x86_64-unknown-linux-musl.tar.gz"
 
     runs-on: ${{ matrix.platform }}
     steps:
@@ -106,6 +114,38 @@ jobs:
         shell: bash
         run: echo "OMNITEX_SIDECAR_TRIPLE=${{ matrix.sidecar_triple }}" >> "$GITHUB_ENV"
 
+      - name: Fetch the bundled PDF engine (tectonic) and curated TeX bundle
+        shell: bash
+        run: |
+          EXT=""
+          if [[ "${{ matrix.tectonic_triple }}" == *windows* ]]; then EXT=".exe"; fi
+          URL="https://github.com/tectonic-typesetting/tectonic/releases/download/tectonic%400.15.0/${{ matrix.tectonic_asset }}"
+          echo "downloading $URL"
+          curl -sL --retry 5 -o /tmp/tectonic-archive "${URL}"
+          mkdir -p src-tauri/binaries src-tauri/resources
+          case "${{ matrix.tectonic_asset }}" in
+            *.tar.gz) tar -xzf /tmp/tectonic-archive -C /tmp ;;
+            *.zip)    tar -xf /tmp/tectonic-archive -C /tmp ;;
+          esac
+          mv /tmp/tectonic${EXT} "src-tauri/binaries/tectonic-${{ matrix.tectonic_triple }}${EXT}"
+          chmod +x "src-tauri/binaries/tectonic-${{ matrix.tectonic_triple }}${EXT}"
+          "src-tauri/binaries/tectonic-${{ matrix.tectonic_triple }}${EXT}" --version
+          curl -sL --retry 5 -o src-tauri/resources/bundle.tar \
+            "https://github.com/waleedmandour/omnitex/releases/download/bundle-v1/omnitex-tectonic-bundle.zip"
+          grep 'omnitex-tectonic-bundle' src/pdf-engine/bundle.sha256 | sha256sum -c -
+
+      - name: PDF smoke test (the exact files the installer ships)
+        shell: bash
+        run: |
+          for t in generic-article acmart; do
+            node dist/cli/omnitex.js convert examples/hello-manuscript.docx --target "$t" --out "build/pdf-smoke-$t" --pdf
+            test -f "build/pdf-smoke-$t/project/main.pdf"
+            echo "pdf[$t]: $(wc -c < "build/pdf-smoke-$t/project/main.pdf") bytes"
+          done
+        env:
+          OMNITEX_TECTONIC: ${{ github.workspace }}/src-tauri/binaries/tectonic-${{ matrix.tectonic_triple }}${{ endsWith(matrix.tectonic_triple, 'windows') && '.exe' || '' }}
+          OMNITEX_BUNDLE: ${{ github.workspace }}/src-tauri/resources/bundle.tar
+
       - name: Derive release flavor from the tag
         id: meta
         shell: bash
@@ -132,7 +172,8 @@ jobs:
             ## What this release contains
 
             - Seven journal targets, each compile-verified in CI: generic-article (journal-agnostic), ACM (acmart, XeLaTeX), Elsevier (elsarticle), **SoftwareX** (elsarticle authoryear with `\journal{SoftwareX}`), Springer Nature (sn-jnl), **Language Resources and Evaluation** (sn-jnl + APA 7 `sn-apa`), Taylor & Francis (interact).
-            - Six conversion bugs fixed by compiling every target with tectonic 0.15: the `--zip --compile-check` failure, the `amssymb`/newtxmath clash on ACM, missing table packages on class-only targets, the missing mandatory affiliation country on ACM, longtable in two-column layouts, and the bring-your-own generic preview that was promised but never emitted (BYO targets now ship a standalone `preview-main.tex`).
+            - **Built-in offline PDF preview**: tick "Create a PDF preview" and the app writes `main.pdf` into the exported project — no TeX installation, no internet. Powered by a bundled tectonic engine plus a curated TeX bundle (~60 MB, see the [bundle release](https://github.com/waleedmandour/omnitex/releases/tag/bundle-v1)). Bring-your-own-class targets compile the standalone `preview-main.tex` until their journal class is imported. The reproducible ZIP never contains the PDF, so byte-identical exports are preserved.
+            - The author-designed app icon across window, installers, and UI; About dialog with the Zenodo citation (DOI 10.5281/zenodo.25427037).
             - Citations from all six plugin families (Mendeley Cite, legacy Mendeley, Zotero, EndNote best-effort, Word sources, typed text), deterministic cite keys (`omnitex.lock.json`), reproducible byte-identical ZIPs, and a full conversion ledger.
             - The desktop shell: Open → Review → Export, powered by the offline `omnitex-cli` sidecar — the manuscript never leaves the machine (the core contains no HTTP client at all).
 
@@ -142,14 +183,15 @@ jobs:
             - **macOS Apple Silicon**: `.dmg` (aarch64).
             - **macOS Intel**: `.dmg` (x86_64).
             - **Linux**: `.deb` and `.AppImage` (x64).
+            - Installers are ~100 MB because the offline PDF engine and its curated TeX bundle ship inside — download once, compile anywhere.
 
             ## Privacy
 
-            Zero telemetry, zero network in the core: no lookups, no AI calls, no update checks. The same `.docx` always produces byte-identical exports.
+            Zero telemetry, zero network in the core: no lookups, no AI calls, no update checks. The PDF preview compiles with the bundled engine and bundle file — also offline. The same `.docx` always produces byte-identical exports.
 
             ## Command line instead
 
-            The same engine is available as a plain CLI: `npm run convert` — see the repository README.
+            The same engine is available as a plain CLI: `npm run convert` — with `--pdf` for the offline PDF preview — see the repository README.
           releaseDraft: false
           prerelease: ${{ steps.meta.outputs.is_prerelease == 'true' }}
           args: ${{ matrix.args }}

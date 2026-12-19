@@ -62,8 +62,11 @@ the output — the example converts and compiles cleanly.
 The same engine ships as a desktop app: a Tauri 2 shell (`src-tauri/`,
 `app/`) around the offline `omnitex-cli` sidecar — Open a .docx, read the
 pre-flight report in plain language, pick one of the seven journal targets,
-export the reproducible ZIP + conversion report. The UI plan and packaging
-notes live in [docs/UI_PLAN.md](docs/UI_PLAN.md).
+export the reproducible ZIP + conversion report — and, with **Create a PDF
+preview** (on by default), compile a `main.pdf` of the manuscript offline via a
+bundled tectonic engine + curated TeX bundle (~60 MB inside every installer;
+see [docs/UI_PLAN.md](docs/UI_PLAN.md) and the [bundle release](https://github.com/waleedmandour/omnitex/releases/tag/bundle-v1)).
+The UI plan and packaging notes live in [docs/UI_PLAN.md](docs/UI_PLAN.md).
 
 ```
 npm ci                 # deps (includes @tauri-apps/cli and @yao-pkg/pkg)
@@ -83,7 +86,7 @@ Windows (.exe + .msi), macOS Apple Silicon and Intel (.dmg), and Linux
 ### CLI
 
 ```
-omnitex convert <file.docx> --target <id> [--out DIR] [--zip] [--compile-check] [--lock FILE]
+omnitex convert <file.docx> --target <id> [--out DIR] [--zip] [--compile-check] [--pdf] [--lock FILE]
 omnitex preflight <file.docx> [--json]
 omnitex targets
 ```

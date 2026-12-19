@@ -253,3 +253,65 @@ code { background: #eef2f8; border-radius: 5px; padding: 1px 6px; font-size: 13p
   .app-header { flex-direction: column; align-items: flex-start; }
   .check { margin-left: 0; }
 }
+
+/* ---------- about & citation modal ---------- */
+.modal-backdrop {
+  position: fixed; inset: 0; background: rgba(10, 28, 60, 0.45);
+  display: flex; align-items: center; justify-content: center;
+  z-index: 50; padding: 20px;
+}
+.modal-backdrop.hidden { display: none; }
+.modal {
+  background: var(--card); border-radius: var(--radius);
+  box-shadow: 0 24px 60px rgba(10, 28, 60, 0.35);
+  max-width: 560px; width: 100%; padding: 24px 26px;
+  max-height: 86vh; overflow: auto;
+}
+.modal-head { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; }
+.modal-head h2 { color: var(--navy); font-size: 20px; }
+.modal-sub { color: var(--muted); font-size: 13px; }
+.about-icon { width: 52px; height: 52px; border-radius: 12px; }
+.modal-close {
+  margin-left: auto; background: none; border: none;
+  font-size: 26px; color: var(--muted); cursor: pointer; line-height: 1;
+}
+.modal-close:hover { color: var(--navy); }
+.about-note {
+  color: var(--ink); font-size: 13.5px; line-height: 1.6;
+  background: #f4f7fb; border-radius: 10px; padding: 10px 14px; margin-bottom: 14px;
+}
+.about-links { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; }
+.about-links a {
+  display: inline-flex; align-items: center; gap: 6px;
+  color: var(--blue); text-decoration: none; font-size: 13.5px; font-weight: 600;
+  border: 1px solid var(--line); border-radius: 999px; padding: 7px 14px;
+}
+.about-links a:hover { border-color: var(--gold); color: var(--navy); }
+.about-cite h3 { font-size: 14px; color: var(--navy); margin-bottom: 6px; }
+.about-cite p {
+  font-size: 13px; color: var(--ink); line-height: 1.65;
+  border-left: 3px solid var(--gold); background: #fbf7ec;
+  border-radius: 0 8px 8px 0; padding: 8px 12px; margin-bottom: 10px;
+}
+.about-cite a { color: var(--blue); }
+.copy-note { color: var(--ok); font-size: 12.5px; margin-left: 8px; }
+
+/* ---------- export artifacts & PDF status ---------- */
+.artifacts {
+  display: grid; gap: 6px; margin: 14px 0 4px;
+  text-align: left; font-size: 13px; color: var(--muted);
+}
+.artifacts .art-name { color: var(--navy); font-family: ui-monospace, monospace; font-size: 12.5px; margin-right: 8px; }
+.artifacts > div { padding: 5px 10px; background: #f7f9fc; border-radius: 8px; }
+.pdf-result { margin-top: 12px; text-align: left; }
+.pdf-line { font-size: 13.5px; border-radius: 10px; padding: 9px 12px; }
+.pdf-line.ok { background: #eef7f1; color: var(--ok); }
+.pdf-line.skip { background: #f4f7fb; color: var(--muted); }
+.pdf-line.fail { background: #fbf0f0; color: var(--danger); }
+.pdf-result .btn { margin-top: 8px; }
+.pdf-log { margin-top: 8px; font-size: 12px; color: var(--muted); }
+.pdf-log pre {
+  background: #10192b; color: #d7e3f4; border-radius: 10px;
+  padding: 10px 12px; margin-top: 6px; overflow: auto;
+  max-height: 180px; font-size: 11.5px; line-height: 1.45;
+}

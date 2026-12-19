@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
  * OmniTeX CLI (R8.8/R8.11):
- *   omnitex convert <file.docx> --target <id> [--out dir] [--zip] [--compile-check] [--lock file]
+ *   omnitex convert <file.docx> --target <id> [--out dir] [--zip] [--compile-check] [--pdf]
+ *                                [--tectonic PATH] [--bundle FILE] [--lock file]
  *   omnitex preflight <file.docx> [--json]
  *   omnitex targets
  *   omnitex --version
@@ -21,7 +22,7 @@ import { getTarget, TARGET_IDS } from "../core/targets/targets.js";
 import { renderManuscript } from "../core/render/renderer.js";
 import { lintProject } from "../core/targets/lint.js";
 import { exportZip, TOOL_VERSION } from "../export/pack.js";
-import { compileCheck } from "../export/compile-check.js";
+import { compileCheck, createPdf } from "../export/compile-check.js";
 import { sha256HexSync } from "../core/util/misc.js";
 
 interface CliArgs {
@@ -31,6 +32,9 @@ interface CliArgs {
   out?: string | undefined;
   zip?: boolean;
   compileCheck?: boolean;
+  pdf?: boolean;
+  tectonic?: string | undefined;
+  bundle?: string | undefined;
   lock?: string | undefined;
   json?: boolean;
 }
@@ -53,6 +57,15 @@ function parseArgs(argv: string[]): CliArgs | null {
       case "--compile-check":
         args.compileCheck = true;
         break;
+      case "--pdf":
+        args.pdf = true;
+        break;
+      case "--tectonic":
+        args.tectonic = rest[++i];
+        break;
+      case "--bundle":
+        args.bundle = rest[++i];
+        break;
       case "--lock":
         args.lock = rest[++i];
         break;
@@ -74,7 +87,8 @@ function usage(): string {
     "OmniTeX — convert Word manuscripts to submission-ready LaTeX.",
     "",
     "Usage:",
-    "  omnitex convert <file.docx> --target <id> [--out DIR] [--zip] [--compile-check] [--lock FILE] [--json]",
+    "  omnitex convert <file.docx> --target <id> [--out DIR] [--zip] [--compile-check] [--pdf]\n" +
+    "                                [--tectonic PATH] [--bundle FILE] [--lock FILE] [--json]",
     "  omnitex preflight <file.docx> [--json]",
     "  omnitex targets",
     "  omnitex --version",
@@ -230,6 +244,24 @@ async function main(): Promise<number> {
       console.log(`Unpacked project: ${join(outDir, "project")}`);
     }
 
+    // ---- optional offline PDF preview (R8.12)
+    let pdfSummary: Awaited<ReturnType<typeof createPdf>> | null = null;
+    if (args.pdf) {
+      const entry = !target.clsBundled && previewMainTex ? "preview-main.tex" : "main.tex";
+      pdfSummary = await createPdf(join(outDir, "project"), entry, {
+        tectonic: args.tectonic,
+        bundle: args.bundle,
+      });
+      if (pdfSummary.attempted && pdfSummary.ok) {
+        console.log(`PDF preview: ${pdfSummary.path} (${pdfSummary.bytes} bytes, bundled ${pdfSummary.engine})`);
+      } else if (pdfSummary.attempted) {
+        console.log(`PDF preview: FAILED — ${pdfSummary.message}`);
+        console.error(pdfSummary.logTail.slice(-2000));
+      } else {
+        console.log(`PDF preview: skipped — ${pdfSummary.message}`);
+      }
+    }
+
     // ---- optional compile check (R8.10.5)
     if (args.compileCheck) {
       // Bring-your-own targets: main.tex needs the author's class file, so the
@@ -264,6 +296,16 @@ async function main(): Promise<number> {
         zipPath,
         zipBytes: zip.length,
         files: files.length,
+        pdf: pdfSummary
+          ? {
+              attempted: pdfSummary.attempted,
+              ok: pdfSummary.ok,
+              engine: pdfSummary.engine,
+              path: pdfSummary.path,
+              bytes: pdfSummary.bytes,
+              message: pdfSummary.message,
+            }
+          : null,
         stats: report.stats,
         forecast: preflight.forecast,
         findings: preflight.findings.map((f) => ({ id: f.id, severity: f.severity, count: f.count, messageKey: f.messageKey })),

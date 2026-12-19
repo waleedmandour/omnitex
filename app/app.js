@@ -188,7 +188,11 @@ $("btn-back-open").addEventListener("click", () => show("screen-open"));
 $("btn-convert").addEventListener("click", async () => {
   if (!selectedTarget || !filePath) return;
   clearError();
+  const wantPdf = $("opt-pdf").checked;
   $("spin-convert").classList.remove("hidden");
+  $("spin-convert").querySelector("span").textContent = wantPdf
+    ? "Converting offline · building the PDF preview (first build can take a minute)…"
+    : "Converting offline…";
   $("btn-convert").disabled = true;
   try {
     const home = await invoke("home_dir");
@@ -199,7 +203,7 @@ $("btn-convert").addEventListener("click", async () => {
       target: selectedTarget.id,
       outDir,
       zip: true,
-      compileCheck: document.getElementById("opt-compile").checked,
+      createPdf: wantPdf,
     });
     lastOutDir = report.outDir ?? outDir;
     lastZipPath = report.zipPath ?? null;
@@ -210,6 +214,7 @@ $("btn-convert").addEventListener("click", async () => {
     showError(String(err));
   } finally {
     $("spin-convert").classList.add("hidden");
+    $("spin-convert").querySelector("span").textContent = "Converting offline…";
     $("btn-convert").disabled = false;
   }
 });
@@ -251,6 +256,30 @@ function renderResult(r) {
   } else {
     box.classList.add("hidden");
   }
+  renderPdf(r);
+}
+
+function renderPdf(r) {
+  const box = $("pdf-result");
+  const pdf = r.pdf ?? null;
+  box.classList.remove("hidden");
+  if (!pdf) {
+    box.innerHTML = `<div class="pdf-line skip">PDF preview not attempted.</div>`;
+    return;
+  }
+  if (pdf.ok) {
+    const name = String(pdf.path ?? "main.pdf").split(/[\\/]/).pop();
+    box.innerHTML = `
+      <div class="pdf-line ok"><b>PDF preview created</b> — ${esc(name)} (${fmtBytes(pdf.bytes ?? 0)}) with the bundled ${esc(pdf.engine ?? "")} engine, saved into project/.</div>
+      <button class="btn ghost" id="btn-open-pdf">Open PDF</button>`;
+    $("btn-open-pdf").addEventListener("click", () => pdf.path && invoke("reveal_path", { path: pdf.path }));
+  } else if (!pdf.attempted) {
+    box.innerHTML = `<div class="pdf-line skip">${esc(pdf.message ?? "")}</div>`;
+  } else {
+    box.innerHTML = `
+      <div class="pdf-line fail"><b>PDF preview failed</b> — ${esc(pdf.message ?? "")}</div>
+      <details class="pdf-log"><summary>Engine log (tail)</summary><pre>${esc(pdf.logTail ?? "")}</pre></details>`;
+  }
 }
 
 $("btn-open-folder").addEventListener("click", () => lastOutDir && invoke("reveal_path", { path: lastOutDir }));
@@ -271,10 +300,32 @@ $("lnk-repo").addEventListener("click", (e) => {
   invoke("reveal_path", { path: "https://github.com/waleedmandour/omnitex" });
 });
 
+/* ---------- about & citation ---------- */
+$("lnk-about").addEventListener("click", (e) => {
+  e.preventDefault();
+  $("about-modal").classList.remove("hidden");
+});
+$("btn-about-close").addEventListener("click", () => $("about-modal").classList.add("hidden"));
+$("about-modal").addEventListener("click", (e) => {
+  if (e.target === $("about-modal")) $("about-modal").classList.add("hidden");
+});
+$("btn-copy-citation").addEventListener("click", async () => {
+  const text = "Waleed Mandour. (2026). OmniTeX: Word (.docx) to submission-ready LaTeX (Version v0.1.0) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.25427037";
+  try {
+    await navigator.clipboard.writeText(text);
+    $("copy-note").classList.remove("hidden");
+    setTimeout(() => $("copy-note").classList.add("hidden"), 1600);
+  } catch {
+    // clipboard may be unavailable — the citation stays visible for manual copy
+  }
+});
+
 /* app version from the shell */
 (async () => {
   try {
     const v = window.__TAURI__.app.getVersion();
-    $("app-version").textContent = typeof v === "string" ? v : await v;
-  } catch { /* keep the static label */ }
+    const version = typeof v === "string" ? v : await v;
+    $("app-version").textContent = version;
+    $("about-version").textContent = `v${version}`;
+  } catch { /* keep the static labels */ }
 })();
