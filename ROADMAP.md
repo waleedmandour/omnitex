@@ -38,7 +38,7 @@ requirements where possible.
 
 ## v0.3 — desktop shell (Phase 1 continuation)
 
-- **Shipped early in v0.1.0-pre**: the Tauri v2 shell (Open → Review → Export)
+- **Shipped in v0.1.0**: the Tauri v2 shell (Open → Review → Export)
   around the headless core with the `omnitex-cli` sidecar — see
   docs/UI_PLAN.md and .github/workflows/release.yml (Windows .exe/.msi,
   macOS arm64 + x86 .dmg, Linux .deb/.AppImage).
