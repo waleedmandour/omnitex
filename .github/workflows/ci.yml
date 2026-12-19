@@ -76,5 +76,10 @@ jobs:
           tar -xzf /tmp/tectonic.tar.gz -C "$HOME/.local/bin"
           "$HOME/.local/bin/tectonic" --version
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-      - name: Convert + compile
-        run: node dist/cli/omnitex.js convert examples/hello-manuscript.docx --target generic-article --out build/ci --compile-check
+      - name: Convert + compile every target (bundled classes compile main.tex,
+          bring-your-own targets compile the standalone preview-main.tex)
+        run: |
+          for t in generic-article elsarticle acmart softwarex sn-jnl interact lre; do
+            echo "=== target: $t ==="
+            node dist/cli/omnitex.js convert examples/hello-manuscript.docx --target "$t" --out "build/ci-$t" --compile-check
+          done
