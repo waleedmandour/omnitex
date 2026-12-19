@@ -69,8 +69,12 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
-      - name: Install tectonic
-        run: cargo install tectonic --locked
-        timeout-minutes: 20
+      - name: Install tectonic (prebuilt static binary)
+        run: |
+          curl -sL -o /tmp/tectonic.tar.gz             "https://github.com/tectonic-typesetting/tectonic/releases/download/tectonic%400.15.0/tectonic-0.15.0-x86_64-unknown-linux-musl.tar.gz"
+          mkdir -p "$HOME/.local/bin"
+          tar -xzf /tmp/tectonic.tar.gz -C "$HOME/.local/bin"
+          "$HOME/.local/bin/tectonic" --version
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: Convert + compile
         run: node dist/cli/omnitex.js convert examples/hello-manuscript.docx --target generic-article --out build/ci --compile-check
