@@ -1,7 +1,7 @@
 {
   "name": "omnitex-desktop",
   "version": "0.1.0",
-  "description": "OmniTeX — convert Word (.docx) manuscripts to submission-ready LaTeX for journal templates. Privacy-first: zero network by default.",
+  "description": "OmniTeX \u2014 convert Word (.docx) manuscripts to submission-ready LaTeX for journal templates. Privacy-first: zero network by default.",
   "type": "module",
   "license": "MIT",
   "author": "Waleed Abumandour",
@@ -47,7 +47,8 @@
     "sidecar": "node scripts/build-sidecar.mjs",
     "app": "npm run build && npx tauri dev",
     "app:build": "npx tauri build",
-    "icons": "node scripts/build-icons.mjs"
+    "icons": "node scripts/build-icons.mjs",
+    "tauri": "tauri"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2",
