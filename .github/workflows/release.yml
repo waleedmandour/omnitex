@@ -133,7 +133,7 @@ jobs:
           curl -sL --retry 5 -o src-tauri/resources/bundle.tar \
             "https://github.com/waleedmandour/omnitex/releases/download/bundle-v1/omnitex-tectonic-bundle.zip"
           EXPECTED=$(grep 'omnitex-tectonic-bundle' src/pdf-engine/bundle.sha256 | cut -d' ' -f1)
-          ACTUAL=$( (sha256sum omnitex-tectonic-bundle.zip 2>/dev/null || shasum -a 256 omnitex-tectonic-bundle.zip) | cut -d' ' -f1)
+          ACTUAL=$( (sha256sum src-tauri/resources/bundle.tar 2>/dev/null || shasum -a 256 src-tauri/resources/bundle.tar) | cut -d' ' -f1)
           if [ "$EXPECTED" != "$ACTUAL" ]; then echo "bundle sha256 mismatch: $ACTUAL"; exit 1; fi
           echo "bundle sha256 verified: $ACTUAL"
 
