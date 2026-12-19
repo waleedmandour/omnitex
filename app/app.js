@@ -1,0 +1,280 @@
+/* OmniTeX desktop shell — Open → Review → Export wizard.
+ * Talks to the Rust commands (run_preflight / run_convert / home_dir /
+ * reveal_path) which spawn the offline omnitex-cli sidecar. */
+
+const { invoke } = window.__TAURI__.core;
+const { open } = window.__TAURI__.dialog;
+
+/* ---------- static target catalogue (mirrors src/core/targets/targets.ts) --- */
+const TARGETS = [
+  { id: "generic-article", name: "Generic article", pub: "Journal-agnostic (default)", bundled: true, engine: "pdflatex", note: "Compiles with any TeX Live from the last decade — use it when the journal has no class of its own." },
+  { id: "acmart", name: "ACM", pub: "acmart · XeLaTeX", bundled: true, engine: "xelatex", note: "ACM sigconf/review. Set review + anonymous flags yourself at submission time. Compiler must be XeLaTeX in Overleaf." },
+  { id: "elsarticle", name: "Elsevier", pub: "elsarticle", bundled: true, engine: "pdflatex", note: "Elsevier preprint/12pt with \\corref, \\ead and \\affiliation macros. CAS templates are a different family — not covered yet." },
+  { id: "softwarex", name: "SoftwareX", pub: "Elsevier · elsarticle (authoryear)", bundled: true, engine: "pdflatex", note: "SoftwareX uses elsarticle with author-year references; \\journal{SoftwareX} is emitted. Complete the journal's 'Current code version' block from the author pack before submitting." },
+  { id: "sn-jnl", name: "Springer Nature", pub: "sn-jnl", bundled: false, engine: "pdflatex", note: "Bring-your-own class: import sn-jnl.cls + sn-basic.bst from the journal's author pack. A standalone preview-main.tex compiles meanwhile." },
+  { id: "lre", name: "Lang. Resources & Evaluation", pub: "Springer · sn-jnl + APA 7", bundled: false, engine: "pdflatex", note: "Springer's template with the sn-apa reference style (author-year). Import sn-jnl.cls and sn-apa.bst from the author pack; a standalone preview compiles meanwhile." },
+  { id: "interact", name: "Taylor & Francis", pub: "interact", bundled: false, engine: "pdflatex", note: "Bring-your-own only: interact.cls ships without a licence statement, so import it from the T&F author pack. A standalone preview compiles meanwhile." },
+];
+
+/* ---------- state ---------- */
+let filePath = null;
+let preflight = null;
+let selectedTarget = null;
+let lastOutDir = null;
+let lastZipPath = null;
+let lastReportPath = null;
+
+/* ---------- helpers ---------- */
+const $ = (id) => document.getElementById(id);
+
+function show(screen) {
+  document.querySelectorAll(".screen").forEach((s) => s.classList.remove("active"));
+  $(screen).classList.add("active");
+  const n = { "screen-open": 1, "screen-review": 2, "screen-result": 3 }[screen];
+  document.querySelectorAll(".step").forEach((st) => {
+    st.classList.remove("active");
+    if (Number(st.dataset.step) < n) { st.disabled = false; }
+  });
+  document.querySelector(`.step[data-step="${n}"]`).classList.add("active");
+}
+
+function showError(msg) {
+  const bar = $("error-bar");
+  bar.textContent = msg;
+  bar.classList.remove("hidden");
+}
+
+function clearError() { $("error-bar").classList.add("hidden"); }
+
+function fmtBytes(n) {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/* ---------- step 1: open ---------- */
+const dz = $("dropzone");
+
+$("btn-pick").addEventListener("click", pickFile);
+$("btn-change").addEventListener("click", pickFile);
+dz.addEventListener("click", (e) => { if (e.target.tagName !== "BUTTON") pickFile(); });
+dz.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") pickFile(); });
+["dragover", "dragenter"].forEach((ev) =>
+  dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.add("drag"); }));
+["dragleave", "drop"].forEach((ev) =>
+  dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.remove("drag"); }));
+dz.addEventListener("drop", async (e) => {
+  const file = e.dataTransfer?.files?.[0];
+  if (!file) return;
+  if (!file.name.toLowerCase().endsWith(".docx")) {
+    showError("OmniTeX reads Word .docx files — that's not one.");
+    return;
+  }
+  await setFile(file.path);
+});
+
+async function pickFile() {
+  clearError();
+  const path = await open({
+    multiple: false,
+    filters: [{ name: "Word document", extensions: ["docx"] }],
+  });
+  if (path) await setFile(path);
+}
+
+async function setFile(path) {
+  clearError();
+  filePath = path;
+  preflight = null;
+  $("file-name").textContent = path.split(/[\\/]/).pop();
+  $("file-card").classList.remove("hidden");
+  dz.classList.add("hidden");
+  // size comes with the preflight call; show the path immediately
+  $("file-size").textContent = path;
+}
+
+/* ---------- step 2: review ---------- */
+$("btn-preflight").addEventListener("click", async () => {
+  clearError();
+  $("btn-preflight").disabled = true;
+  $("btn-preflight").textContent = "Analyzing…";
+  try {
+    preflight = await invoke("run_preflight", { path: filePath });
+    renderPreflight();
+    renderTargets();
+    show("screen-review");
+  } catch (err) {
+    showError(String(err));
+  } finally {
+    $("btn-preflight").disabled = false;
+    $("btn-preflight").textContent = "Analyze manuscript";
+  }
+});
+
+const SEVERITY = {
+  info: ["badge info", "I'll do this"],
+  watch: ["badge watch", "worth a look"],
+  action: ["badge action", "action suggested"],
+};
+
+function renderPreflight() {
+  const f = preflight.findings ?? [];
+  const forecast = $("forecast");
+  const level = preflight.forecast ?? "medium";
+  forecast.textContent = `${level} forecast`;
+  forecast.className = `forecast ${level}`;
+  $("forecast-explainer").textContent =
+    level === "low"
+      ? "Straightforward manuscript — most of it converts automatically."
+      : level === "medium"
+        ? "Some areas need a spot check after conversion — the report will say exactly which."
+        : "Complex manuscript — read the pre-flight notes below, then review the conversion report when it's done.";
+
+  const box = $("findings");
+  box.innerHTML = "";
+  if (f.length === 0) {
+    box.innerHTML = `<div class="finding-empty">Nothing notable — clean manuscript.</div>`;
+    return;
+  }
+  for (const item of f) {
+    const [cls, label] = SEVERITY[item.severity] ?? ["badge info", item.severity];
+    const div = document.createElement("div");
+    div.className = "finding";
+    div.innerHTML = `
+      <div class="finding-head">
+        <b>${esc(item.messageKey)}</b>
+        <span class="${cls}">${label}</span>
+        ${item.count ? `<span style="color:var(--muted);font-size:12.5px">× ${item.count}</span>` : ""}
+      </div>
+      <div class="will">${esc(item.willDo ?? "")}</div>
+      ${item.canDo ? `<div class="can"><b>In Word:</b> ${esc(item.canDo)}</div>` : ""}`;
+    box.appendChild(div);
+  }
+}
+
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, (c) =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+function renderTargets() {
+  const grid = $("targets");
+  grid.innerHTML = "";
+  for (const t of TARGETS) {
+    const btn = document.createElement("button");
+    btn.className = "target";
+    btn.type = "button";
+    btn.innerHTML = `
+      <div class="t-name">${esc(t.name)}</div>
+      <div class="t-pub">${esc(t.pub)}</div>
+      <div class="t-meta">
+        <span class="t-chip ${t.bundled ? "bundled" : "byo"}">${t.bundled ? "class bundled" : "bring-your-own class"}</span>
+        <span class="t-chip">${t.engine}</span>
+      </div>`;
+    btn.addEventListener("click", () => {
+      selectedTarget = t;
+      document.querySelectorAll(".target").forEach((b) => b.classList.remove("selected"));
+      btn.classList.add("selected");
+      $("target-note").textContent = t.note;
+      $("btn-convert").disabled = false;
+    });
+    grid.appendChild(btn);
+  }
+}
+
+/* ---------- step 3: convert ---------- */
+$("btn-back-open").addEventListener("click", () => show("screen-open"));
+
+$("btn-convert").addEventListener("click", async () => {
+  if (!selectedTarget || !filePath) return;
+  clearError();
+  $("spin-convert").classList.remove("hidden");
+  $("btn-convert").disabled = true;
+  try {
+    const home = await invoke("home_dir");
+    const base = filePath.split(/[\\/]/).pop().replace(/\.docx$/i, "");
+    const outDir = `${home}/OmniTeX-Output/${base}-${selectedTarget.id}`;
+    const report = await invoke("run_convert", {
+      path: filePath,
+      target: selectedTarget.id,
+      outDir,
+      zip: true,
+      compileCheck: document.getElementById("opt-compile").checked,
+    });
+    lastOutDir = report.outDir ?? outDir;
+    lastZipPath = report.zipPath ?? null;
+    lastReportPath = report.reportPath ?? `${outDir}/project/conversion-report.html`;
+    renderResult(report);
+    show("screen-result");
+  } catch (err) {
+    showError(String(err));
+  } finally {
+    $("spin-convert").classList.add("hidden");
+    $("btn-convert").disabled = false;
+  }
+});
+
+function confClass(c) {
+  if (c >= 0.8) return "conf hi";
+  if (c >= 0.5) return "conf md";
+  return "conf lo";
+}
+
+function renderResult(r) {
+  const stats = r.stats ?? {};
+  const items = [
+    [stats.citationItems ?? 0, "citation records", "ok"],
+    [stats.placeholders ?? 0, "placeholders", (stats.placeholders ?? 0) > 0 ? "warn" : "ok"],
+    [Object.keys(r.citations ?? {}).length ? r.citations.filter((c) => c.edited).length : 0, "edited citations", (r.citations ?? []).some((c) => c.edited) ? "warn" : "ok"],
+    [(r.lintFindings ?? []).length, "lint findings", (r.lintFindings ?? []).length > 0 ? "warn" : "ok"],
+  ];
+  $("stats").innerHTML = items
+    .map(([n, l, cls]) => `<div class="stat ${cls}"><div class="n">${n}</div><div class="l">${l}</div></div>`)
+    .join("");
+
+  const cites = r.citations ?? [];
+  const box = $("citations-box");
+  if (cites.length > 0) {
+    box.classList.remove("hidden");
+    $("cite-table").innerHTML = `
+      <tr><th>Cite key</th><th>Family</th><th>Confidence</th><th>Edited</th><th>Title</th></tr>
+      ${cites.slice(0, 50).map((c) => `
+        <tr>
+          <td><code>${esc(c.key)}</code></td>
+          <td>${esc(c.family)}</td>
+          <td><span class="${confClass(c.confidence)}">${Math.round(c.confidence * 100)}%</span></td>
+          <td>${c.edited ? "⚠ yes" : "no"}</td>
+          <td>${esc((c.title ?? "").slice(0, 70))}</td>
+        </tr>`).join("")}
+      ${cites.length > 50 ? `<tr><td colspan="5" style="color:var(--muted)">… ${cites.length - 50} more in conversion-report.json</td></tr>` : ""}
+    `;
+  } else {
+    box.classList.add("hidden");
+  }
+}
+
+$("btn-open-folder").addEventListener("click", () => lastOutDir && invoke("reveal_path", { path: lastOutDir }));
+$("btn-open-report").addEventListener("click", () => lastReportPath && invoke("reveal_path", { path: lastReportPath }));
+$("btn-overleaf").addEventListener("click", () => $("overleaf-help").classList.toggle("hidden"));
+$("btn-again").addEventListener("click", () => {
+  filePath = null; preflight = null; selectedTarget = null;
+  $("file-card").classList.add("hidden");
+  dz.classList.remove("hidden");
+  $("target-note").textContent = "";
+  $("btn-convert").disabled = true;
+  $("overleaf-help").classList.add("hidden");
+  show("screen-open");
+});
+
+$("lnk-repo").addEventListener("click", (e) => {
+  e.preventDefault();
+  invoke("reveal_path", { path: "https://github.com/waleedmandour/omnitex" });
+});
+
+/* app version from the shell */
+(async () => {
+  try {
+    const v = window.__TAURI__.app.getVersion();
+    $("app-version").textContent = typeof v === "string" ? v : await v;
+  } catch { /* keep the static label */ }
+})();

@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>OmniTeX</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- Header band -->
+  <header class="app-header">
+    <div class="brand">
+      <img src="omnitex-icon.svg" alt="" class="brand-icon">
+      <div>
+        <h1>OmniT<span class="gold">E</span><span class="gold">X</span></h1>
+        <p class="brand-sub">Word manuscripts in. Submission-ready LaTeX out.</p>
+      </div>
+    </div>
+    <div class="privacy-chip" title="The core contains no HTTP client — your manuscript never leaves this machine">
+      <span class="dot"></span> Zero network
+    </div>
+  </header>
+
+  <!-- Step indicator -->
+  <nav class="steps" aria-label="Progress">
+    <button class="step active" data-step="1"><span class="step-num">1</span> Open</button>
+    <span class="step-line"></span>
+    <button class="step" data-step="2" disabled><span class="step-num">2</span> Review</button>
+    <span class="step-line"></span>
+    <button class="step" data-step="3" disabled><span class="step-num">3</span> Export</button>
+  </nav>
+
+  <main>
+    <!-- ============ STEP 1: Open ============ -->
+    <section id="screen-open" class="screen active">
+      <div class="dropzone" id="dropzone" role="button" tabindex="0" aria-label="Choose a Word document">
+        <img src="omnitex-icon.svg" alt="" class="drop-icon">
+        <h2>Choose a Word document</h2>
+        <p>Drag a <code>.docx</code> here, or <button class="link" id="btn-pick">browse your computer</button></p>
+        <p class="fine">Everything runs on this machine — no upload, no cloud, no telemetry.</p>
+      </div>
+      <div class="file-card hidden" id="file-card">
+        <div class="file-ico">doc</div>
+        <div class="file-meta">
+          <div class="file-name" id="file-name"></div>
+          <div class="file-size" id="file-size"></div>
+        </div>
+        <button class="btn ghost" id="btn-change">Change</button>
+        <button class="btn" id="btn-preflight">Analyze manuscript</button>
+      </div>
+    </section>
+
+    <!-- ============ STEP 2: Review ============ -->
+    <section id="screen-review" class="screen">
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Pre-flight report</h2>
+          <span class="forecast" id="forecast"></span>
+        </div>
+        <p class="panel-sub" id="forecast-explainer"></p>
+        <div id="findings" class="findings"></div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Choose the journal target</h2>
+        </div>
+        <div class="targets" id="targets"></div>
+        <div class="target-note" id="target-note"></div>
+      </div>
+
+      <div class="actions">
+        <button class="btn ghost" id="btn-back-open">← Back</button>
+        <label class="check"><input type="checkbox" id="opt-compile"> Also try compiling the result (local tectonic / latexmk / pdflatex if present)</label>
+        <button class="btn big" id="btn-convert" disabled>Convert to LaTeX</button>
+      </div>
+      <div class="spinner hidden" id="spin-convert"><div class="bar"></div><span>Converting offline…</span></div>
+    </section>
+
+    <!-- ============ STEP 3: Export ============ -->
+    <section id="screen-result" class="screen">
+      <div class="panel ok" id="result-panel">
+        <div class="panel-head">
+          <h2>Conversion complete</h2>
+        </div>
+        <p class="panel-sub">Reproducible ZIP written — same manuscript in, byte-identical output out.</p>
+        <div class="stats" id="stats"></div>
+        <div class="stat-explainers">
+          <div><b>Placeholders</b> are spots OmniTeX refused to guess (formulas, image formats…) — each has a What/Why/Where/To-fix card in the report.</div>
+          <div><b>Ledger rows</b> record every drop or transformation, with a reason and a location. Nothing disappears silently.</div>
+          <div><b>Lint findings</b> are target-journal rule checks on the rendered LaTeX.</div>
+        </div>
+        <div class="result-actions">
+          <button class="btn" id="btn-open-folder">Open output folder</button>
+          <button class="btn ghost" id="btn-open-report">Open conversion report</button>
+          <button class="btn ghost" id="btn-overleaf">Overleaf steps</button>
+        </div>
+        <div class="overleaf-help hidden" id="overleaf-help">
+          <ol>
+            <li>Download <code>&lt;manuscript&gt;-&lt;target&gt;.zip</code> from the output folder (or upload the ZIP directly).</li>
+            <li>Overleaf → <b>New Project</b> → <b>Upload Project</b> → choose the ZIP.</li>
+            <li>Set the compiler if the target needs it (ACM uses XeLaTeX) in Menu → Compiler.</li>
+            <li>Open <code>conversion-report.html</code> first and clear the <code>⟦…⟧</code> placeholders.</li>
+          </ol>
+        </div>
+        <div class="citations hidden" id="citations-box">
+          <h3>Citations rebuilt into refs.bib</h3>
+          <div class="cite-table-wrap"><table class="cite-table" id="cite-table"></table></div>
+        </div>
+      </div>
+      <div class="actions">
+        <button class="btn ghost" id="btn-again">Convert another document</button>
+      </div>
+    </section>
+
+    <div class="error-bar hidden" id="error-bar" role="alert"></div>
+  </main>
+
+  <footer class="app-footer">
+    <span>OmniTeX v<span id="app-version">0.1.0</span> pre-release</span>
+    <span>·</span>
+    <span>Offline &amp; deterministic — the manuscript never leaves this machine</span>
+    <span>·</span>
+    <span><a href="#" id="lnk-repo">GitHub</a></span>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

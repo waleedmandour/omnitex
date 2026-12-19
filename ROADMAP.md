@@ -38,10 +38,12 @@ requirements where possible.
 
 ## v0.3 — desktop shell (Phase 1 continuation)
 
-- Tauri v2 shell around the headless core (the core is DOM-free by rule):
-  Open screen with the pre-flight report, per-family citation review table,
-  per-occurrence overrides, placeholder cards, verify screen side-by-side
-  PDF vs Word.
+- **Shipped early in v0.1.0-pre**: the Tauri v2 shell (Open → Review → Export)
+  around the headless core with the `omnitex-cli` sidecar — see
+  docs/UI_PLAN.md and .github/workflows/release.yml (Windows .exe/.msi,
+  macOS arm64 + x86 .dmg, Linux .deb/.AppImage).
+- Still planned: per-family citation review table, per-occurrence overrides,
+  placeholder cards, verify screen side-by-side PDF vs Word.
 - Signing + update pipeline [P10 — §12 was not in the uploaded plan]: minisign
   or platform stores per the brief's requirement to pin one release channel.
 - Zero-egress CI job (strace netopen test) [P10].

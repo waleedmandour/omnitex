@@ -74,10 +74,14 @@ function usage(): string {
     "OmniTeX — convert Word manuscripts to submission-ready LaTeX.",
     "",
     "Usage:",
-    "  omnitex convert <file.docx> --target <id> [--out DIR] [--zip] [--compile-check] [--lock FILE]",
+    "  omnitex convert <file.docx> --target <id> [--out DIR] [--zip] [--compile-check] [--lock FILE] [--json]",
     "  omnitex preflight <file.docx> [--json]",
     "  omnitex targets",
     "  omnitex --version",
+    "",
+    "  The reproducible ZIP and the unpacked project/ are always written;",
+    "  --zip is kept for compatibility. --json wraps a machine-readable",
+    "  summary in OMNITEX_JSON_BEGIN/END markers (desktop UI integration).",
     "",
     "Targets: " + TARGET_IDS.join(", "),
     "",
@@ -214,11 +218,10 @@ async function main(): Promise<number> {
     writeFileSync(zipPath, zip);
     console.log(`Wrote ${zipPath} (${zip.length} bytes, ${files.length} files)`);
 
-    // The compile check compiles the unpacked project, so --compile-check
-    // implies an unpack even when --zip was requested (previously the check
-    // pointed at a directory that was never written and always failed).
-    if (args.zip !== true || args.compileCheck) {
-      // also unpack the project for direct use
+    // The unpacked project is always written: the conversion report and the
+    // Overleaf workflow both live in it. --zip is accepted for compatibility
+    // (the ZIP is written unconditionally as a core artifact).
+    {
       for (const f of files) {
         const p = join(outDir, "project", f.name);
         mkdirSync(join(p, ".."), { recursive: true });

@@ -1,0 +1,28 @@
+[package]
+name = "omnitex"
+version = "0.1.0"
+description = "Convert Word manuscripts to submission-ready LaTeX — offline, deterministic"
+authors = ["Waleed Mandour"]
+license = "MIT"
+edition = "2021"
+rust-version = "1.77"
+
+[lib]
+name = "omnitex_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+# The desktop shell is deliberately thin: the conversion core is the TypeScript
+# CLI shipped as a sidecar binary (see scripts/build-sidecar.mjs and
+# docs/UI_PLAN.md). Rust only drives the sidecar and returns JSON.
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-shell = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[features]
+custom-protocol = ["tauri/custom-protocol"]

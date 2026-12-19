@@ -43,12 +43,18 @@
     "lint": "eslint src tests",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "cli": "node --experimental-transform-types --no-warnings src/cli/omnitex.ts",
-    "compile-check": "npm run build && node dist/cli/omnitex.js convert examples/hello-manuscript.docx --target generic-article --out build/example --compile-check"
+    "compile-check": "npm run build && node dist/cli/omnitex.js convert examples/hello-manuscript.docx --target generic-article --out build/example --compile-check",
+    "sidecar": "node scripts/build-sidecar.mjs",
+    "app": "npm run build && npx tauri dev",
+    "app:build": "npx tauri build",
+    "icons": "node scripts/build-icons.mjs"
   },
   "devDependencies": {
+    "@tauri-apps/cli": "^2",
     "@types/node": "^22.10.2",
     "@typescript-eslint/eslint-plugin": "^8.18.0",
     "@typescript-eslint/parser": "^8.18.0",
+    "@yao-pkg/pkg": "^6.26.3",
     "eslint": "^9.17.0",
     "typescript": "^5.7.2",
     "typescript-eslint": "^8.18.0",

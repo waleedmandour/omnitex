@@ -57,6 +57,28 @@ build/demo/
 `--compile-check` runs a local LaTeX engine (tectonic / latexmk / pdflatex) on
 the output — the example converts and compiles cleanly.
 
+## Desktop app (v0.1 pre-release)
+
+The same engine ships as a desktop app: a Tauri 2 shell (`src-tauri/`,
+`app/`) around the offline `omnitex-cli` sidecar — Open a .docx, read the
+pre-flight report in plain language, pick one of the seven journal targets,
+export the reproducible ZIP + conversion report. The UI plan and packaging
+notes live in [docs/UI_PLAN.md](docs/UI_PLAN.md).
+
+```
+npm ci                 # deps (includes @tauri-apps/cli and @yao-pkg/pkg)
+npm run build          # compile the TypeScript core
+npm run sidecar        # freeze dist/cli into src-tauri/binaries/omnitex-cli-<triple>
+npm run app            # dev shell  (requires Rust + platform webkit deps)
+npm run app:build      # installers: .exe/.msi (win), .dmg (macOS), .deb/.AppImage (linux)
+```
+
+Releases are automated: push a `v*` tag and
+[.github/workflows/release.yml](.github/workflows/release.yml) builds
+Windows (.exe + .msi), macOS Apple Silicon and Intel (.dmg), and Linux
+(.deb + .AppImage), uploading them to the GitHub Release. A suffix such as
+`v0.1.0-pre` publishes a pre-release.
+
 ### CLI
 
 ```

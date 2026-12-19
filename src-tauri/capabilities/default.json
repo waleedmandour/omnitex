@@ -1,0 +1,10 @@
+{
+  "$schema": "https://schema.tauri.app/acl/2",
+  "identifier": "default",
+  "description": "Minimal scope: the Open screen uses the native file dialog; every other operation (preflight, convert, reveal, home dir) runs through Rust commands that spawn the offline omnitex-cli sidecar.",
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    "dialog:default"
+  ]
+}

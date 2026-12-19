@@ -1,0 +1,155 @@
+# OmniTeX — automated release builds on Windows, macOS (Apple Silicon and
+# Intel), and Linux.
+#
+# When you push a tag matching v* (e.g. v0.1.0-pre), this workflow:
+#   1. Spins up Windows, two macOS runners, and a Linux runner in parallel.
+#   2. Installs Node + Rust and platform prerequisites.
+#   3. Builds the offline omnitex-cli sidecar binary (@yao-pkg/pkg).
+#   4. Builds the Tauri app and uploads installers to the GitHub Release.
+#
+# Release flavor follows the tag shape (same rule as ScholarScribe): a plain
+# vX.Y.Z tag publishes a stable release; any suffix (v0.1.0-pre) publishes a
+# pre-release.
+#
+# To trigger:
+#   git tag v0.1.0-pre
+#   git push origin v0.1.0-pre
+
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to build (must already exist)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Windows x64 — produces .msi and .exe (NSIS).
+          - platform: windows-latest
+            args: ""
+            sidecar_triple: ""
+          # macOS Apple Silicon (macos-latest is arm64).
+          - platform: macos-latest
+            args: ""
+            sidecar_triple: ""
+          # macOS Intel, cross-compiled on the arm64 runner (the macos-13
+          # Intel queue proved unreliable for ScholarScribe). The sidecar is
+          # a pure-JS pkg build, so we cross-target it the same way.
+          - platform: macos-latest
+            args: "--target x86_64-apple-darwin"
+            sidecar_triple: "x86_64-apple-darwin"
+          # Linux x64 — produces .deb and .AppImage.
+          - platform: ubuntu-22.04
+            args: ""
+            sidecar_triple: ""
+
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            src-tauri/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ matrix.args }}-${{ hashFiles('src-tauri/Cargo.toml') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ matrix.args }}-
+
+      - name: Install Linux dependencies
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libssl-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev
+
+      - name: Add cross-compile Rust target (Intel leg only)
+        if: contains(matrix.args, '--target x86_64-apple-darwin')
+        run: rustup target add x86_64-apple-darwin
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Build the TypeScript core
+        run: npm run build
+
+      - name: Test the core (typecheck + unit/property tests)
+        run: |
+          npx tsc -p tsconfig.json --noEmit
+          npx vitest run
+
+      - name: Export the sidecar triple for cross legs
+        if: matrix.sidecar_triple != ''
+        shell: bash
+        run: echo "OMNITEX_SIDECAR_TRIPLE=${{ matrix.sidecar_triple }}" >> "$GITHUB_ENV"
+
+      - name: Derive release flavor from the tag
+        id: meta
+        shell: bash
+        run: |
+          TAG="${{ inputs.tag || github.ref_name }}"
+          if [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "is_prerelease=false" >> "$GITHUB_OUTPUT"
+            echo "release_name=$TAG" >> "$GITHUB_OUTPUT"
+          else
+            echo "is_prerelease=true" >> "$GITHUB_OUTPUT"
+            echo "release_name=$TAG (Pre-release)" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build Tauri app (beforeBuildCommand builds the sidecar)
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ inputs.tag || github.ref_name }}
+          releaseName: ${{ steps.meta.outputs.release_name }}
+          releaseBody: |
+            OmniTeX ${{ inputs.tag || github.ref_name }} — Word (.docx) to submission-ready LaTeX.
+
+            ## What this release contains
+
+            - Seven journal targets, each compile-verified in CI: generic-article (journal-agnostic), ACM (acmart, XeLaTeX), Elsevier (elsarticle), **SoftwareX** (elsarticle authoryear with `\journal{SoftwareX}`), Springer Nature (sn-jnl), **Language Resources and Evaluation** (sn-jnl + APA 7 `sn-apa`), Taylor & Francis (interact).
+            - Six conversion bugs fixed by compiling every target with tectonic 0.15: the `--zip --compile-check` failure, the `amssymb`/newtxmath clash on ACM, missing table packages on class-only targets, the missing mandatory affiliation country on ACM, longtable in two-column layouts, and the bring-your-own generic preview that was promised but never emitted (BYO targets now ship a standalone `preview-main.tex`).
+            - Citations from all six plugin families (Mendeley Cite, legacy Mendeley, Zotero, EndNote best-effort, Word sources, typed text), deterministic cite keys (`omnitex.lock.json`), reproducible byte-identical ZIPs, and a full conversion ledger.
+            - The desktop shell: Open → Review → Export, powered by the offline `omnitex-cli` sidecar — the manuscript never leaves the machine (the core contains no HTTP client at all).
+
+            ## Install
+
+            - **Windows**: `.msi` and `.exe` (NSIS) installers (x64).
+            - **macOS Apple Silicon**: `.dmg` (aarch64).
+            - **macOS Intel**: `.dmg` (x86_64).
+            - **Linux**: `.deb` and `.AppImage` (x64).
+
+            ## Privacy
+
+            Zero telemetry, zero network in the core: no lookups, no AI calls, no update checks. The same `.docx` always produces byte-identical exports.
+
+            ## Command line instead
+
+            The same engine is available as a plain CLI: `npm run convert` — see the repository README.
+          releaseDraft: false
+          prerelease: ${{ steps.meta.outputs.is_prerelease == 'true' }}
+          args: ${{ matrix.args }}
