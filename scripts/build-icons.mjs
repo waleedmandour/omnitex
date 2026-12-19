@@ -1,5 +1,7 @@
 /** Generate the OmniTeX icon set: PNGs (Tauri sizes + marketing 1024),
- *  Windows .ico, macOS .icns — all from the single master SVG. */
+ *  Windows .ico, macOS .icns — all from the single master PNG
+ *  (assets/omnitex-icon.png, produced from the author's artwork by
+ *  flood-fill alpha extraction — see the 2026-12 icon update commit). */
 import { writeFileSync, readFileSync, mkdirSync, existsSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,7 +16,7 @@ try {
 }
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-const SRC = join(ROOT, "assets", "omnitex-icon.svg");
+const SRC = join(ROOT, "assets", "omnitex-icon.png");
 const OUT = join(ROOT, "src-tauri", "icons");
 const APP = join(ROOT, "app");
 if (!existsSync(SRC)) {
@@ -25,7 +27,7 @@ mkdirSync(OUT, { recursive: true });
 mkdirSync(APP, { recursive: true });
 
 async function png(size) {
-  return sharp(SRC, { density: 96 })
+  return sharp(SRC)
     .resize(size, size)
     .png({ compressionLevel: 9 })
     .toBuffer();
@@ -50,9 +52,9 @@ for (const [name, size] of tauriSizes) {
   console.log("wrote", name, bufs.get(size).length, "bytes");
 }
 
-// app UI header logo — copy of the master SVG
-writeFileSync(join(APP, "omnitex-icon.svg"), readFileSync(SRC));
-console.log("wrote app/omnitex-icon.svg");
+// app UI header logo — 256px PNG derived from the master
+writeFileSync(join(APP, "omnitex-icon.png"), await png(256));
+console.log("wrote app/omnitex-icon.png");
 
 
 // ---- Windows .ico (16/24/32/48/64/128/256)
