@@ -3,7 +3,7 @@
   "name": "ACM (acmart)",
   "publisher": "ACM",
   "engine": "xelatex",
-  "documentclass": "\\documentclass[sigconf,review]{acmart}",
+  "documentclass": "\\documentclass[manuscript,screen,review]{acmart}",
   "clsBundled": true,
   "clsUpstream": {
     "url": "https://ctan.org/pkg/acmart",
@@ -12,11 +12,26 @@
   },
   "texLiveRequirement": "2022+",
   "packages": [],
+  "providesPackages": [
+    "amsmath",
+    "amssymb",
+    "amsfonts",
+    "natbib",
+    "hyperref",
+    "graphicx"
+  ],
+  "twoColumn": true,
+  "authorNotes": [
+    "Add CCS concepts (\\ccsdesc) and a \\keywords{} list — OmniTeX never invents classification data.",
+    "Anonymous review: add the 'anonymous' option yourself at submission time."
+  ],
   "bibliography": "class-native",
   "bstFile": "ACM-Reference-Format",
   "frontMatterMacros": "acmart",
   "notes": [
     "acmart REQUIRES XeLaTeX for CJK/complex scripts and defaults to it here (E2/E9).",
-    "review + anonymous options belong to the authors to set at submission time."
-  ]
+    "Verified against acmart v2.22: default format is 'manuscript'; the official submission sample passes [manuscript,screen,review]; \\country is a hard error when missing, \\institution/\\city warn."
+  ],
+  "verifiedVersion": "2.22 (2026-11-24)",
+  "verifiedAt": "2026-12-31"
 }

@@ -81,3 +81,59 @@ describe("OMML → LaTeX (R8.5.1)", () => {
     expect(conv(omml(`<m:r><m:rPr><m:nor m:val="on"/></m:rPr><m:t>where</m:t></m:r>`))).toBe("\\text{where}");
   });
 });
+
+describe("OMML double-escaping and eqArr alignment (Phase 2 item 12)", () => {
+  const conv = (xml: string) => ommlToLatex(parseXml(xml)).latex.replace(/\s+/g, " ").trim();
+
+  it("limLow with an arrow limit does not double-escape (no \\text{\\textbackslash})", () => {
+    const tex = conv(omml(
+      `<m:limLow><m:e><m:r><m:t>f</m:t></m:r></m:e><m:lim><m:r><m:t>n→∞</m:t></m:r></m:lim></m:limLow>`,
+    ));
+    expect(tex).toBe("\\underset{n\\rightarrow\\infty}{f}");
+    expect(tex).not.toContain("textbackslash");
+  });
+
+  it("groupChr operator from convertMathText is not escaped twice", () => {
+    // chr "→" (U+2192) → \rightarrow; previously escapeMathAtom ran over the
+    // already-escaped output and produced \text{\textbackslash}rightarrow
+    const tex = conv(omml(
+      `<m:groupChr><m:groupChrPr><m:chr m:val="→"/></m:groupChrPr><m:e><m:r><m:t>x</m:t></m:r></m:e><m:lim><m:r><m:t>max</m:t></m:r></m:lim></m:groupChr>`,
+    ));
+    expect(tex).toBe("\\overset{\\rightarrow}{x}");
+    expect(tex).not.toContain("textbackslash");
+  });
+
+  it("nary operator not in BIG_OPERATORS is not escaped twice", () => {
+    const tex = conv(omml(
+      `<m:nary><m:naryPr><m:chr m:val="⊕"/></m:naryPr><m:sub><m:r><m:t>i</m:t></m:r></m:sub><m:e><m:r><m:t>x</m:t></m:r></m:e></m:nary>`,
+    ));
+    expect(tex).toBe("\\oplus_{i} {x}");
+    expect(tex).not.toContain("textbackslash");
+  });
+
+  it("unknown function names are not escaped twice", () => {
+    const tex = conv(omml(
+      `<m:func><m:fName><m:r><m:t>sgn</m:t></m:r></m:fName><m:e><m:r><m:t>x</m:t></m:r></m:e></m:func>`,
+    ));
+    expect(tex).toBe("\\mathrm{sgn}{x}");
+    expect(tex).not.toContain("textbackslash");
+  });
+
+  it("eqArr rows with & markers use aligned, keeping the alignment", () => {
+    const tex = conv(omml(
+      `<m:eqArr><m:e><m:r><m:t>a &amp;= b</m:t></m:r></m:e><m:e><m:r><m:t>c &amp;= d</m:t></m:r></m:e></m:eqArr>`,
+    ));
+    expect(tex).toContain("\\begin{aligned}");
+    expect(tex).toContain("a &= b");
+    expect(tex).toContain("c &= d");
+    expect(tex).toContain("\\end{aligned}");
+    expect(tex).not.toContain("\\&");
+  });
+
+  it("eqArr rows without markers stay gathered", () => {
+    const tex = conv(omml(
+      `<m:eqArr><m:e><m:r><m:t>a</m:t></m:r></m:e><m:e><m:r><m:t>b</m:t></m:r></m:e></m:eqArr>`,
+    ));
+    expect(tex).toContain("\\begin{gathered}");
+  });
+});

@@ -85,6 +85,9 @@ export interface ProjectInput {
    *  (main.tex references a class OmniTeX does not bundle — licensing). The
    *  preview compiles standalone until the author imports the class file. */
   previewMainTex?: string;
+  /** User-template files copied verbatim into template/ with hashes recorded
+   *  in the lock file (Phase 4 item 27). */
+  templateFiles?: Array<{ name: string; sha256: string; bytes: Uint8Array }>;
 }
 
 export interface ProjectResult {
@@ -157,6 +160,18 @@ export function buildProject(input: ProjectInput): ProjectResult {
     }
   }
 
+  // ---- user template files (Phase 4 item 27): hashes recorded in the lock
+  // file. .cls/.bst land in the project ROOT (LaTeX does not search project
+  // subdirs — the export must compile with the imported class present);
+  // everything else (samples, docs, support files) goes under template/.
+  if (input.templateFiles) {
+    for (const f of input.templateFiles) {
+      const base = f.name.split("/").pop() ?? f.name;
+      const atRoot = /\.(cls|bst)$/i.test(base);
+      files.push({ name: atRoot ? base : `template/${base}`, data: f.bytes });
+    }
+  }
+
   // ---- latexmkrc (engine per manifest)
   files.push({ name: "latexmkrc", data: text(latexmkrc(target)) });
 
@@ -207,6 +222,7 @@ function buildLockFile(input: ProjectInput, figures: Map<string, FigureOutput>):
       sizeBytes: input.source.sizeBytes,
     },
     target: input.target.id,
+    ...(input.templateFiles ? { template: { files: input.templateFiles.map((f) => ({ name: f.name, sha256: f.sha256 })) } } : {}),
     citeKeys: keyById,
     figures: [...figures.values()].map((f) => ({ id: f.figureId, file: `figures/${f.outName}.${f.ext}` })),
   };
@@ -254,7 +270,7 @@ function buildReport(input: ProjectInput, figures: Map<string, FigureOutput>): C
     placeholders,
     notes: [
       "Zero network was used: no lookups, no AI calls, no telemetry.",
-      "Every placeholder below is marked ⟦…⟧ in main.tex; search for ⟦ to find them.",
+      "Every placeholder below is marked [[…]] in main.tex; search for [[ to find them.",
       "Cite keys are stored in omnitex.lock.json and are stable across re-exports.",
     ],
   };
@@ -412,7 +428,7 @@ function readmeFirst(sourceBase: string, target: TargetManifest, report: Convers
     "  conversion-report.html    open this first: placeholders, findings, ledger",
     "",
     `Placeholders in the output: ${report.placeholders.length}`,
-    `  search main.tex for ⟦ to find them; details in conversion-report.html`,
+    `  search main.tex for [[ to find them; details in conversion-report.html`,
     "",
     "  If you chose 'Create a PDF preview' in the desktop app (or used",
     "  'omnitex convert --pdf'), a main.pdf sits in this folder — open it",
@@ -437,7 +453,7 @@ function readmeFirst(sourceBase: string, target: TargetManifest, report: Convers
     "----------------------------------------------",
     "  main.tex 即论文正文；refs.bib 为参考文献；figures/ 为图片（已清理元数据）。",
     "  conversion-report.html 列出所有占位符与转换明细，请先打开查看。",
-    `  占位符数量：${report.placeholders.length}（在 main.tex 中搜索 ⟦ 可定位）`,
+    `  占位符数量：${report.placeholders.length}（在 main.tex 中搜索 [[ 可定位）`,
     "  PDF：桌面应用勾选 'Create a PDF preview' 即可离线生成 main.pdf；命令行用 omnitex convert --pdf。",
     `  本地编译：latexmk -r latexmkrc（或 ${target.engine} 编译 main.tex 并运行 bibtex）。`,
     "  Overleaf：New Project → Upload Project 上传整个 ZIP 即可（期刊排版以 Overleaf 为准）。",
@@ -449,7 +465,7 @@ function readmeFirst(sourceBase: string, target: TargetManifest, report: Convers
     "----------------------------------------------",
     "  main.tex هو نص المقال، و refs.bib هو قائمة المراجع، و figures/ هي الصور بعد تنظيف البيانات الوصفية.",
     "  افتح conversion-report.html أولاً لرؤية العناصر النائبة وتفاصيل التحويل.",
-    `  عدد العناصر النائبة: ${report.placeholders.length} (ابحث عن الرمز ⟦ في main.tex)`,
+    `  عدد العناصر النائبة: ${report.placeholders.length} (ابحث عن الرمز [[ في main.tex)`,
     "  PDF: في تطبيق سطح المكتب فعّل خيار Create a PDF preview ليُنشأ main.pdf دون اتصال بالإنترنت، أو استخدم الأمر omnitex convert --pdf.",
     `  للترجمة محلياً: latexmk -r latexmkrc (أو ${target.engine} ثم bibtex).`,
     "  في Overleaf: New Project ثم Upload Project وارفع الملف المضغوط كاملاً (التنسيق النهائي للمجلة يُبنى في Overleaf).",

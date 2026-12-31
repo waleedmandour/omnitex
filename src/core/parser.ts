@@ -26,9 +26,10 @@ import type {
 } from "./model/ir.js";
 import { decideHeading, makeHeading, typedNumber } from "./structure/headings.js";
 import type { ExtractedOccurrence} from "./citations/extractors.js";
-import { extractCitations, fieldOccurrence, readWordSources } from "./citations/extractors.js";
+import { fieldOccurrence, mendeleySdtOccurrence, readWordSources } from "./citations/extractors.js";
 import { ommlToLatex } from "./math/omml2latex.js";
 import { srcRectToTrim, imageFormatOf } from "./images/images.js";
+import { symCharToUnicode } from "./ooxml/sym-encoding.js";
 import { excerpt } from "./util/misc.js";
 
 export interface ParserResult {
@@ -49,6 +50,7 @@ export interface ParserResult {
     hyperlinkCount: number;
     listParaCount: number;
     bidiParaCount: number;
+    droppedSymCount: number;
   };
   /** Families found by the citation extractors. */
   citationFamilies: Set<string>;
@@ -69,6 +71,7 @@ export class DocumentParser {
     hyperlinkCount: 0,
     listParaCount: 0,
     bidiParaCount: 0,
+    droppedSymCount: 0,
   };
   readonly diagnostics: string[] = [];
   readonly bookmarks = new Map<string, { kind: "fig" | "tab" | "eq" | "other"; paraIndex: number }>();
@@ -86,10 +89,13 @@ export class DocumentParser {
   wordSources: Map<string, BibFields> = new Map();
   /** Class-level field stack: fields span runs (R8.4.1). */
   private fieldStack: Array<{ instruction: string; result: string; sawSep: boolean }> = [];
+  /** numId → ordered? from word/numbering.xml (Phase 2 item 13). */
+  private numberingFormats: Map<number, boolean> = new Map();
 
   /** Parse the main document body. */
   parse(): ParserResult["body"] {
     this.wordSources = readWordSources(this.pkg);
+    this.numberingFormats = loadNumberingFormats(this.pkg);
     const doc = this.pkg.readXml(this.pkg.documentPath);
     const body = doc.child("w:body");
     if (!body) {
@@ -106,6 +112,17 @@ export class DocumentParser {
       } else if (child.qname === "w:sectPr" || child.qname === "w:bookmarkStart" || child.qname === "w:bookmarkEnd") {
         continue;
       } else if (child.qname === "w:sdt") {
+        // Mendeley Cite citation sdt → a citation run (Phase 1 item 2);
+        // other sdt content (e.g. bibliographies) keeps the old path.
+        const occ = mendeleySdtOccurrence(child, 0);
+        if (occ) {
+          const paraIndex = this.nextParaIndex();
+          this.stats.paraCount++;
+          occ.paraIndex = paraIndex;
+          this.occurrences.push(occ);
+          items.push(this.makeCitationPara(paraIndex, this.occurrences.length - 1));
+          continue;
+        }
         for (const p of child.findAll("w:p")) {
           const parsed = this.parseParagraph(p, 0);
           if (parsed) items.push(parsed);
@@ -118,6 +135,27 @@ export class DocumentParser {
   /** Global pre-order paragraph index (includes table-cell paragraphs). */
   private nextParaIndex(): number {
     return ++this.paraCounter;
+  }
+
+  /** A paragraph block holding exactly one citation run (body-level sdt). */
+  private makeCitationPara(paraIndex: number, occurrenceIndex: number): ParagraphBlock {
+    return {
+      kind: "para",
+      paraIndex,
+      runs: [{ kind: "citation", occurrenceIndex }],
+      styleId: null,
+      outlineLevel: null,
+      numId: null,
+      ilvl: null,
+    listOrdered: null,
+      alignment: null,
+      bidi: false,
+      lang: null,
+      typedNumber: null,
+      caption: null,
+      bookmarkName: null,
+      maxFontHalfPoints: null,
+    };
   }
 
   /* ------------------------------------------------------------ paragraph -- */
@@ -133,6 +171,7 @@ export class DocumentParser {
     const numPr = pPr?.childByLocal("numPr");
     const numId = numPr?.childByLocal("numId")?.attrNs(NS.w, "val") ?? null;
     const ilvl = numPr?.childByLocal("ilvl")?.attrNs(NS.w, "val") ?? null;
+    const listOrdered = numId !== null ? (this.numberingFormats.get(Number(numId)) ?? false) : null;
     const jc = pPr?.childByLocal("jc")?.attrNs(NS.w, "val") ?? null;
     const bidi = pPr?.childByLocal("bidi") !== null && pPr?.childByLocal("bidi") !== undefined;
     if (bidi) this.stats.bidiParaCount++;
@@ -159,6 +198,7 @@ export class DocumentParser {
       outlineLevel,
       numId: numId !== null ? Number(numId) : null,
       ilvl: ilvl !== null ? Number(ilvl) : null,
+      listOrdered,
       alignment: jc,
       bidi,
       lang: null,
@@ -303,10 +343,21 @@ export class DocumentParser {
           break;
         }
         case "w:smartTag":
-        case "w:sdt":
         case "w:sdtContent":
           this.walkRunContent(c, out, paraIndex);
           break;
+        case "w:sdt": {
+          // Mendeley Cite citation sdt inline in a paragraph → citation run
+          const occ = mendeleySdtOccurrence(c, paraIndex);
+          if (occ) {
+            occ.paraIndex = paraIndex;
+            this.occurrences.push(occ);
+            out.push({ kind: "citation", occurrenceIndex: this.occurrences.length - 1, fontHalfPoints: null });
+            break;
+          }
+          this.walkRunContent(c, out, paraIndex);
+          break;
+        }
         case "w:fldSimple": {
           const instruction = c.attrNs(NS.w, "instr") ?? "";
           this.stats.fieldCount++;
@@ -330,6 +381,15 @@ export class DocumentParser {
     const fontHalfPoints = szEl ? Number(szEl.attrNs(NS.w, "val")) : null;
     const asciiFont = rPr?.childByLocal("rFonts")?.attrNs(NS.w, "ascii")?.toLowerCase() ?? "";
     const mono = asciiFont.includes("consol") || asciiFont.includes("courier");
+    // Phase 1 (item 1): keep vertical alignment and the remaining character
+    // formats instead of flattening them away.
+    const vertAlign = rPr?.childByLocal("vertAlign")?.attrNs(NS.w, "val") ?? null;
+    const sup = vertAlign === "superscript";
+    const sub = vertAlign === "subscript";
+    const uVal = rPr?.childByLocal("u")?.attrNs(NS.w, "val");
+    const underline = uVal !== null && uVal !== undefined && uVal !== "none";
+    const smallCaps = onOff(rPr?.childByLocal("smallCaps"));
+    const strike = onOff(rPr?.childByLocal("strike"));
 
     for (const c of r.children) {
       if (c.kind !== "element") continue;
@@ -340,9 +400,31 @@ export class DocumentParser {
             frame.result += c.textContent; // buffered until field type is known
           } else if (frame) {
             // text before separate is malformed; keep it (evidence)
-            out.push({ kind: "text", text: c.textContent, bold, italic, mono, fontHalfPoints });
+            out.push({ kind: "text", text: c.textContent, bold, italic, mono, fontHalfPoints, sup, sub, underline, smallCaps, strike });
           } else {
-            out.push({ kind: "text", text: c.textContent, bold, italic, mono, fontHalfPoints });
+            out.push({ kind: "text", text: c.textContent, bold, italic, mono, fontHalfPoints, sup, sub, underline, smallCaps, strike });
+          }
+          break;
+        }
+        case "w:sym": {
+          // Symbol runs: map through the font's legacy encoding (Symbol font),
+          // drop decorative fonts with a ledger row — never invent a glyph (P4).
+          const font = c.attrNs(NS.w, "font");
+          const hexChar = c.attrNs(NS.w, "char");
+          const mapped = hexChar ? symCharToUnicode(font, hexChar) : { text: null };
+          if (mapped.text !== null) {
+            out.push({ kind: "text", text: mapped.text, bold, italic, mono, fontHalfPoints, sup, sub, underline, smallCaps, strike });
+          } else {
+            this.stats.droppedSymCount++;
+            this.ledger.add({
+              kind: "dropped",
+              area: "text",
+              reasonCode: "DROP-SYM",
+              message: `Symbol run (font ${font ?? "unspecified"}, char ${hexChar ?? "?"}) has no Unicode equivalent and was dropped — insert the glyph as text if it is meaningful.`,
+              location: { nearestHeading: null, paraIndex },
+              confidence: null,
+              origin: "rule",
+            });
           }
           break;
         }
@@ -407,7 +489,7 @@ export class DocumentParser {
           break;
         }
         default:
-          // w:sym and unknown run children: dropped (rare decorative glyphs)
+          // unknown run children: no content
           break;
       }
     }
@@ -618,7 +700,10 @@ export class DocumentParser {
   ): void {
     const figureId = `fig-${++this.figureCounter}`;
     const fmt = imageFormatOf(spec.ext, spec.bytes ?? undefined);
-    const unsupported = fmt === "emf" || fmt === "wmf" || fmt === "svg" || fmt === "unknown";
+    // gif/tiff: LaTeX engines cannot include them directly (pdflatex fails on
+    // .gif) — placeholder + preserved originals (Phase 2 item 11)
+    const unsupported =
+      fmt === "emf" || fmt === "wmf" || fmt === "svg" || fmt === "gif" || fmt === "tiff" || fmt === "unknown";
     const fig: FigureInfo = {
       figureId,
       captionText: null,
@@ -686,6 +771,7 @@ export class DocumentParser {
                 outlineLevel: null,
                 numId: null,
                 ilvl: null,
+    listOrdered: null,
                 alignment: null,
                 bidi: false,
                 lang: null,
@@ -774,6 +860,13 @@ export class DocumentParser {
 
 /* ------------------------------------------------------------------ types -- */
 
+/** OOXML on/off element: present without val = on, val="0"/"false"/"off" = off. */
+function onOff(el: XElement | null | undefined): boolean {
+  if (!el) return false;
+  const v = el.attrNs(NS.w, "val");
+  return v !== "0" && v !== "false" && v !== "off";
+}
+
 /** Run as built by the parser before final stripping. */
 interface RunImpl {
   kind: "text" | "math" | "citation" | "footnote-ref" | "image" | "link" | "cross-ref";
@@ -781,6 +874,11 @@ interface RunImpl {
   bold?: boolean;
   italic?: boolean;
   mono?: boolean;
+  sup?: boolean;
+  sub?: boolean;
+  underline?: boolean;
+  smallCaps?: boolean;
+  strike?: boolean;
   fontHalfPoints?: number | null;
   latex?: string;
   display?: boolean;
@@ -820,7 +918,18 @@ function runText(r: RunImpl): string {
 function stripFont(r: RunImpl): Run {
   switch (r.kind) {
     case "text":
-      return { kind: "text", text: r.text ?? "", bold: !!r.bold, italic: !!r.italic, mono: !!r.mono };
+      return {
+        kind: "text",
+        text: r.text ?? "",
+        bold: !!r.bold,
+        italic: !!r.italic,
+        mono: !!r.mono,
+        sup: !!r.sup,
+        sub: !!r.sub,
+        underline: !!r.underline,
+        smallCaps: !!r.smallCaps,
+        strike: !!r.strike,
+      };
     case "math":
       return {
         kind: "math",
@@ -848,6 +957,42 @@ function stripFont(r: RunImpl): Run {
 function firstBookmark(p: XElement): string | null {
   // bookmark names live in w:name (w:val does not exist here)
   return p.find("w:bookmarkStart")?.attrNs(NS.w, "name") ?? null;
+}
+
+const ORDERED_NUM_FORMATS = new Set([
+  "decimal", "decimalEnclosedCircle", "decimalEnclosedFullstop", "decimalEnclosedParen",
+  "lowerLetter", "upperLetter", "lowerRoman", "upperRoman", "ordinal",
+  "arabicAlpha", "hebrew1", "hebrew2", "arabicAbjad", "chineseCounting",
+]);
+
+/**
+ * numId → ordered? from word/numbering.xml (Phase 2 item 13). Missing part or
+ * unknown numId → unordered fallback (safe: itemize always compiles).
+ */
+function loadNumberingFormats(pkg: OoxmlPackage): Map<number, boolean> {
+  const out = new Map<number, boolean>();
+  try {
+    if (!pkg.hasPart("word/numbering.xml")) return out;
+    const root = pkg.readXml("word/numbering.xml");
+    const abstractFormats = new Map<string, boolean>();
+    for (const abs of root.childrenByLocal("abstractNum")) {
+      const absId = abs.attrNs(NS.w, "abstractNumId");
+      if (!absId) continue;
+      const lvl0 = abs.findAllByLocal("lvl").find((l) => l.attrNs(NS.w, "ilvl") === "0") ?? abs.findAllByLocal("lvl")[0];
+      const fmt = lvl0?.childByLocal("numFmt")?.attrNs(NS.w, "val") ?? null;
+      abstractFormats.set(absId, fmt !== null && ORDERED_NUM_FORMATS.has(fmt));
+    }
+    for (const num of root.childrenByLocal("num")) {
+      const numId = num.attrNs(NS.w, "numId");
+      const absId = num.childByLocal("abstractNumId")?.attrNs(NS.w, "val");
+      if (!numId || !absId) continue;
+      const ordered = abstractFormats.get(absId);
+      if (ordered !== undefined) out.set(Number(numId), ordered);
+    }
+  } catch {
+    // a damaged numbering part degrades to unordered lists
+  }
+  return out;
 }
 
 function parseVmlSize(style: string | null): { cx: number | null; cy: number | null } | null {
@@ -899,11 +1044,8 @@ export function parseDocument(pkg: OoxmlPackage, ledger: Ledger): ParserResult {
   const parser = new DocumentParser(pkg, ledger);
   const body = parser.parse();
   parser.parseNotes();
-  // SDT-based citations (Mendeley Cite) are merged from a second pass over the
-  // same package; field citations were captured inline during parsing.
-  const paragraphs = pkg.readXml(pkg.documentPath).findAll("w:p");
-  const sdtResult = extractCitationsSdtOnly(pkg, paragraphs, parser.wordSources);
-  for (const occ of sdtResult) parser.occurrences.push(occ);
+  // Mendeley Cite (w:sdt) citations are inserted inline as citation runs during
+  // parsing (Phase 1 item 2); field citations were captured inline as well.
   return {
     body,
     frontMatterCandidates: body.filter((b): b is ParagraphBlock => b.kind === "para").slice(0, 40),
@@ -916,14 +1058,4 @@ export function parseDocument(pkg: OoxmlPackage, ledger: Ledger): ParserResult {
     citationFamilies: new Set(parser.occurrences.map((o) => o.family)),
     diagnostics: parser.diagnostics,
   };
-}
-
-/** SDT-only citation pass (avoids double-counting field citations). */
-function extractCitationsSdtOnly(
-  _pkg: OoxmlPackage,
-  paragraphs: XElement[],
-  wordSources: Map<string, BibFields>,
-): ExtractedOccurrence[] {
-  const result = extractCitations({ paragraphs, fields: [], wordSources, zoteroPrefs: false });
-  return result.occurrences.filter((o) => o.family === "mendeley-cite");
 }

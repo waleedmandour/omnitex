@@ -58,8 +58,8 @@ jobs:
             console.log("deterministic: OK");
           '
 
-  compile-check:
-    name: Compile generated LaTeX (tectonic)
+  compile-real-engines:
+    name: Compile with real pdflatex/xelatex + Word↔PDF text check
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -69,29 +69,85 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
-      - name: Install tectonic (prebuilt static binary)
+      - name: Install TeX Live (pdflatex, xelatex, bibtex) + poppler
         run: |
-          curl -sL -o /tmp/tectonic.tar.gz             "https://github.com/tectonic-typesetting/tectonic/releases/download/tectonic%400.15.0/tectonic-0.15.0-x86_64-unknown-linux-musl.tar.gz"
-          mkdir -p "$HOME/.local/bin"
-          tar -xzf /tmp/tectonic.tar.gz -C "$HOME/.local/bin"
-          "$HOME/.local/bin/tectonic" --version
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-      - name: Convert + compile every target (bundled classes compile main.tex,
-          bring-your-own targets compile the standalone preview-main.tex)
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-xetex texlive-bibtex-extra texlive-fonts-recommended texlive-lang-arabic latexmk poppler-utils
+          latexmk --version
+      - name: Convert the stress manuscript
         run: |
-          for t in generic-article elsarticle acmart softwarex sn-jnl interact lre; do
-            echo "=== target: $t ==="
-            node dist/cli/omnitex.js convert examples/hello-manuscript.docx --target "$t" --out "build/ci-$t" --compile-check
-          done
-      - name: Offline PDF smoke (--pdf with the pinned curated bundle)
+          node dist/cli/omnitex.js convert examples/hello-manuscript.docx --target generic-article --out build/real-generic
+          npx tsx scripts/build-stress-docx.mjs build/stress.docx
+      - name: Compile stress manuscript (xelatex — it contains Arabic)
         run: |
-          curl -sL -o omnitex-tectonic-bundle.zip "https://github.com/waleedmandour/omnitex/releases/download/bundle-v1/omnitex-tectonic-bundle.zip"
-          EXPECTED=$(grep 'omnitex-tectonic-bundle' src/pdf-engine/bundle.sha256 | cut -d' ' -f1)
-          ACTUAL=$( (sha256sum omnitex-tectonic-bundle.zip 2>/dev/null || shasum -a 256 omnitex-tectonic-bundle.zip) | cut -d' ' -f1)
-          if [ "$EXPECTED" != "$ACTUAL" ]; then echo "bundle sha256 mismatch: $ACTUAL"; exit 1; fi
-          echo "bundle sha256 verified: $ACTUAL"
-          node dist/cli/omnitex.js convert examples/hello-manuscript.docx --target generic-article --out build/pdf-smoke --pdf
-          test -f build/pdf-smoke/project/main.pdf
-          echo "pdf bytes: $(stat -c%s build/pdf-smoke/project/main.pdf)"
-        env:
-          OMNITEX_BUNDLE: ${{ github.workspace }}/omnitex-tectonic-bundle.zip
+          node dist/cli/omnitex.js convert build/stress.docx --target generic-article --out build/real-stress
+          cd build/real-stress/project && latexmk -C >/dev/null && latexmk -r latexmkrc main.tex
+          test -f main.pdf
+      - name: Compile plain pdflatex target (bibtex cycle)
+        run: |
+          cd build/real-generic/project && latexmk -C >/dev/null && latexmk -r latexmkrc main.tex
+          test -f main.pdf
+      - name: Compare Word text with PDF text (word overlap)
+        run: |
+          pdftotext build/real-stress/project/main.pdf build/stress-pdf.txt
+          python3 - <<'PY'
+          import re
+          pdf = set(re.findall(r"[a-zA-Z]{3,}", open("build/stress-pdf.txt", encoding="utf-8").read().lower()))
+          # prose of the document BODY only: drop preamble, comments and
+          # command lines — package/class names never appear in the PDF
+          tex_raw = open("build/real-stress/project/main.tex", encoding="utf-8").read()
+          body_tex = tex_raw.split("\\begin{document}", 1)[1].split("\\end{document}", 1)[0]
+          prose = []
+          for line in body_tex.split("\n"):
+              stripped = line.strip()
+              if not stripped or stripped.startswith("%"):
+                  continue
+              prose.append(line)
+          prose_text = re.sub(r"\\[a-zA-Z]+\*?(\[[^\]]*\])?(\{[^{}]*\})*", " ", "\n".join(prose))
+          body = set(re.findall(r"[a-zA-Z]{3,}", prose_text.lower()))
+          body -= {"begin","end","document","centering","toprule","midrule","bottomrule","item","htbp","linewidth","label","tab","fig","textwidth","includegraphics","caption","citep","nocite","bibliography","bibliographystyle","section","subsection","maketitle","abstract","keywords"}
+          missing = {w for w in body if w not in pdf}
+          ratio = 1 - len(missing) / max(1, len(body))
+          print(f"word overlap: {ratio:.3f} ({len(missing)} of {len(body)} prose words missing from the PDF)")
+          if missing:
+              print("missing:", ", ".join(sorted(missing)[:20]))
+          assert ratio > 0.85, f"PDF text lost too much of the Word text (overlap {ratio:.3f})"
+          PY
+
+  compile-check:
+      name: Compile generated LaTeX (tectonic)
+      runs-on: ubuntu-latest
+      steps:
+        - uses: actions/checkout@v4
+        - uses: actions/setup-node@v4
+          with:
+            node-version: 22
+            cache: npm
+        - run: npm ci
+        - run: npm run build
+        - name: Install tectonic (prebuilt static binary)
+          run: |
+            curl -sL -o /tmp/tectonic.tar.gz             "https://github.com/tectonic-typesetting/tectonic/releases/download/tectonic%400.15.0/tectonic-0.15.0-x86_64-unknown-linux-musl.tar.gz"
+            mkdir -p "$HOME/.local/bin"
+            tar -xzf /tmp/tectonic.tar.gz -C "$HOME/.local/bin"
+            "$HOME/.local/bin/tectonic" --version
+            echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+        - name: Convert + compile every target (bundled classes compile main.tex,
+            bring-your-own targets compile the standalone preview-main.tex)
+          run: |
+            for t in generic-article elsarticle acmart softwarex sn-jnl interact lre; do
+              echo "=== target: $t ==="
+              node dist/cli/omnitex.js convert examples/hello-manuscript.docx --target "$t" --out "build/ci-$t" --compile-check
+            done
+        - name: Offline PDF smoke (--pdf with the pinned curated bundle)
+          run: |
+            curl -sL -o omnitex-tectonic-bundle.zip "https://github.com/waleedmandour/omnitex/releases/download/bundle-v1/omnitex-tectonic-bundle.zip"
+            EXPECTED=$(grep 'omnitex-tectonic-bundle' src/pdf-engine/bundle.sha256 | cut -d' ' -f1)
+            ACTUAL=$( (sha256sum omnitex-tectonic-bundle.zip 2>/dev/null || shasum -a 256 omnitex-tectonic-bundle.zip) | cut -d' ' -f1)
+            if [ "$EXPECTED" != "$ACTUAL" ]; then echo "bundle sha256 mismatch: $ACTUAL"; exit 1; fi
+            echo "bundle sha256 verified: $ACTUAL"
+            node dist/cli/omnitex.js convert examples/hello-manuscript.docx --target generic-article --out build/pdf-smoke --pdf
+            test -f build/pdf-smoke/project/main.pdf
+            echo "pdf bytes: $(stat -c%s build/pdf-smoke/project/main.pdf)"
+          env:
+            OMNITEX_BUNDLE: ${{ github.workspace }}/omnitex-tectonic-bundle.zip

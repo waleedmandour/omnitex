@@ -35,6 +35,25 @@ export interface TargetManifest {
   bstFile: string | null;
   frontMatterMacros: FrontMatterMacros;
   notes: string[];
+  /** Template family version the manifest was verified against (official
+   *  sample/CTAN), and the ISO date of that verification (Phase 3 item 20). */
+  verifiedVersion?: string;
+  verifiedAt?: string;
+  /** True when the document class emits \\bibliographystyle itself from the
+   *  chosen reference-style option — the renderer must not emit a second one
+   *  (Phase 3 item 18, verified against sn-jnl template v3). */
+  classSetsBibliographystyle?: boolean;
+  /** Options for the natbib load (Phase 3 item 19: interact needs
+   *  [longnamesfirst,sort] per the official APA sample). */
+  natbibOptions?: string;
+  /** A \\bibpunct line emitted after natbib (interact APA sample). */
+  natbibBibpunct?: string;
+  /** User-template preamble lines kept verbatim (Phase 4 item 25). When set,
+   *  the static package list is skipped and dynamic packages are added only
+   *  when the sample preamble does not already load them. */
+  customPreamble?: string[];
+  /** Stored template id behind this manifest (Phase 4 item 27). */
+  templateId?: string;
 }
 
 export const TARGETS: Record<string, TargetManifest> = {
@@ -64,7 +83,7 @@ export const TARGETS: Record<string, TargetManifest> = {
     name: "ACM (acmart)",
     publisher: "ACM",
     engine: "xelatex",
-    documentclass: "\\documentclass[sigconf,review]{acmart}",
+    documentclass: "\\documentclass[manuscript,screen,review]{acmart}",
     clsBundled: true, // LPPL 1.3c — redistribution permitted with notices
     clsUpstream: {
       url: "https://ctan.org/pkg/acmart",
@@ -81,9 +100,15 @@ export const TARGETS: Record<string, TargetManifest> = {
     bibliography: "class-native",
     bstFile: "ACM-Reference-Format",
     frontMatterMacros: "acmart",
+    authorNotes: [
+      "Add CCS concepts (\\ccsdesc) and a \\keywords{} list — OmniTeX never invents classification data.",
+      "Anonymous review: add the 'anonymous' option yourself at submission time.",
+    ],
+    verifiedVersion: "2.22 (2026-11-24)",
+    verifiedAt: "2026-12-31",
     notes: [
       "acmart REQUIRES XeLaTeX for CJK/complex scripts and defaults to it here (E2/E9).",
-      "review + anonymous options belong to the authors to set at submission time.",
+      "Verified against acmart v2.22: default format is 'manuscript'; the official submission sample passes [manuscript,screen,review]; \\country is a hard error when missing, \\institution/\\city warn.",
     ],
   },
   elsarticle: {
@@ -103,6 +128,8 @@ export const TARGETS: Record<string, TargetManifest> = {
     bibliography: "natbib-numeric",
     bstFile: "elsarticle-num",
     frontMatterMacros: "elsarticle",
+    verifiedVersion: "3.5 (2026-01-09)",
+    verifiedAt: "2026-12-31",
     notes: [
       "Elsevier's separate CAS templates are a different family — not covered in v0.1.",
     ],
@@ -122,11 +149,14 @@ export const TARGETS: Record<string, TargetManifest> = {
     texLiveRequirement: "2018", // Editorial Manager compiles with TeX Live 2018 (E7)
     packages: [],
     bibliography: "class-native",
-    bstFile: "sn-basic", // shipped with the class; reference styles: sn-basic, sn-mathphys-num/-ay, sn-aps, sn-vancouver-num/-ay, sn-apa, sn-chicago, sn-nature
+    bstFile: "sn-basic", // shipped with the class; reference styles: sn-basic, sn-mathphys-num/-ay, sn-aps, sn-vancouver, sn-apacite, sn-chicago, sn-nature
     frontMatterMacros: "sn-jnl",
+    classSetsBibliographystyle: true,
+    verifiedVersion: "3 (December 2023)",
+    verifiedAt: "2026-12-31",
     notes: [
       "eJP needs the pdflatex option (E7); it is fixed in the document class line.",
-      "Only TeX Live 2018-era packages are requested in the preamble.",
+      "Verified against sn-jnl template v3 (December 2023): the CLASS sets \\bibliographystyle from the reference-style option — OmniTeX must not emit one. The APA bst is sn-apacite.bst ('sn-apa' is only the class option). Author macros: \\author*{\\fnm{}\\sur{}} + \\email; affiliations \\affil[n]{\\orgname{}, \\orgaddress{\\city{}, …}}; only the corresponding author is starred.",
     ],
   },
   interact: {
@@ -143,11 +173,16 @@ export const TARGETS: Record<string, TargetManifest> = {
     },
     texLiveRequirement: "any",
     packages: [],
-    bibliography: "class-native",
-    bstFile: "interactapasort",
+    bibliography: "natbib-authoryear",
+    bstFile: "apacite",
     frontMatterMacros: "interact",
+    natbibOptions: "longnamesfirst,sort",
+    natbibBibpunct: "\\bibpunct[, ]{(}{)}{;}{a}{,}{,}",
+    verifiedVersion: "1.05 (2017-07-31)",
+    verifiedAt: "2026-12-31",
     notes: [
-      "You must supply interact.cls (and interactapasort.bst if using the APA style) from the journal's author pack.",
+      "You must supply interact.cls (v1.05 is the current T&F version; not on CTAN) and apacite.bst from the journal's author pack.",
+      "Verified against the official interactapasample v1.05: keywords live in a 'keywords' ENVIRONMENT (never \\PACS), the class does NOT load natbib — the sample loads [longnamesfirst,sort]{natbib} + \\bibpunct; the current reference style is apacite (the old interactapasort.bst no longer ships).",
       "OmniTeX still renders a compilable generic-article preview when the class is missing.",
     ],
   },
@@ -166,10 +201,13 @@ export const TARGETS: Record<string, TargetManifest> = {
     texLiveRequirement: "2018",
     packages: [],
     bibliography: "class-native",
-    bstFile: "sn-apa",
+    bstFile: "sn-apacite",
     frontMatterMacros: "sn-jnl",
+    classSetsBibliographystyle: true,
+    verifiedVersion: "3 (December 2023)",
+    verifiedAt: "2026-12-31",
     notes: [
-      "LRE submission guidelines recommend Springer Nature's LaTeX template with APA 7 author–year references — hence the sn-apa reference style (journal 10579).",
+      "LRE (journal 10579) publishes APA author–year references (verified against the journal's typeset output). The sn-apa CLASS OPTION maps to sn-apacite.bst + apacite — there is no sn-apa.bst in the template.",
       "Bring-your-own class like sn-jnl; a compilable generic-article preview is emitted until sn-jnl.cls is supplied.",
       "Linguistic examples (numbered glosses) are body content — use the standard enumitem/quote workflow; no class-specific macros are emitted.",
     ],
@@ -179,7 +217,7 @@ export const TARGETS: Record<string, TargetManifest> = {
     name: "SoftwareX (Elsevier, elsarticle)",
     publisher: "Elsevier",
     engine: "pdflatex",
-    documentclass: "\\documentclass[authoryear,preprint,review,12pt]{elsarticle}",
+    documentclass: "\\documentclass[preprint,12pt,a4paper]{elsarticle}",
     clsBundled: true, // LPPL 1.3 — SoftwareX uses the standard elsarticle.cls per Elsevier's LaTeX instructions
     clsUpstream: {
       url: "https://ctan.org/pkg/elsarticle",
@@ -192,12 +230,15 @@ export const TARGETS: Record<string, TargetManifest> = {
     authorNotes: [
       "SoftwareX publishes a structured 'Current code version' metadata block (current code version, permanent link, legal code license, code compute environment, etc.) — complete the journal's own template block before submission; OmniTeX never invents metadata.",
       "Declare the software's current version and repository in the author pack's required fields per the SoftwareX guide for authors.",
+      "Word limit: 4000 words excluding title, authors, affiliations, references and metadata tables (including abstract, running text, captions, footnotes).",
     ],
-    bibliography: "natbib-authoryear",
-    bstFile: "elsarticle-harv",
+    bibliography: "natbib-numeric",
+    bstFile: "elsarticle-num",
     frontMatterMacros: "elsarticle",
+    verifiedVersion: "SoftwareX article template (elsarticle-based)",
+    verifiedAt: "2026-12-31",
     notes: [
-      "Elsevier's LaTeX instructions state SoftwareX uses elsarticle.cls (authoryear, preprint, review, 12pt) — verified against the journal's template.",
+      "Verified against published SoftwareX papers (arXiv sources of the official template): the class line is [preprint,12pt,a4paper]{elsarticle} and the reference style is NUMBERED (\\bibliographystyle{elsarticle-num}), not author-year — the guide's indexed text says 'Indicate references by number(s) in square brackets'.",
       "The SoftwareX-specific 'Current code version' metadata block is emitted as a clearly marked comment block — complete it from the journal's author pack before submission; OmniTeX never invents metadata.",
       "Keywords use elsarticle's \\begin{keyword} environment with \\sep separators (emitted by the elsarticle front-matter style).",
     ],

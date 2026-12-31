@@ -71,6 +71,18 @@ async fn run_preflight(app: tauri::AppHandle, path: String) -> Result<Value, Str
     run_cli(&app, &["preflight".into(), path, "--json".into()]).await
 }
 
+/// Phase 4 item 28: template management from the shell — the same offline CLI
+/// subcommands (template add/list/remove). Only vetted subcommands are
+/// accepted; args are passed through to the sidecar verbatim.
+#[tauri::command]
+async fn run_template_cli(app: tauri::AppHandle, args: Vec<String>) -> Result<Value, String> {
+    let allowed = ["add", "list", "remove"];
+    if args.is_empty() || args[0] != "template" || args.get(1).map(|s| !allowed.contains(&s.as_str())).unwrap_or(true) {
+        return Err("unsupported template command".into());
+    }
+    run_cli(&app, &args).await
+}
+
 #[tauri::command]
 async fn run_convert(
     app: tauri::AppHandle,
@@ -79,6 +91,7 @@ async fn run_convert(
     out_dir: String,
     zip: bool,
     create_pdf: bool,
+    template: Option<String>,
 ) -> Result<Value, String> {
     let mut args: Vec<String> = vec![
         "convert".into(),
@@ -89,6 +102,10 @@ async fn run_convert(
         out_dir,
         "--json".into(),
     ];
+    if let Some(t) = template {
+        args.push("--template".into());
+        args.push(t);
+    }
     if zip {
         args.push("--zip".into());
     }
@@ -162,6 +179,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             run_preflight,
             run_convert,
+            run_template_cli,
             home_dir,
             reveal_path
         ])

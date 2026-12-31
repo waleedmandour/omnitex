@@ -23,6 +23,7 @@ export function makePara(opts: ParaOptions): ParagraphBlock {
     outlineLevel: opts.outlineLevel ?? null,
     numId: opts.numId ?? null,
     ilvl: null,
+    listOrdered: null,
     alignment: null,
     bidi: false,
     lang: null,

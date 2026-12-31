@@ -39,6 +39,10 @@
         <p>Drag a <code>.docx</code> here, or <button class="link" id="btn-pick">browse your computer</button></p>
         <p class="fine">Everything runs on this machine — no upload, no cloud, no telemetry.</p>
       </div>
+      <div class="template-row">
+        <button class="btn ghost" id="btn-add-template">Add a journal template (.zip / .cls)</button>
+        <span class="fine" id="template-status"></span>
+      </div>
       <div class="file-card hidden" id="file-card">
         <div class="file-ico">doc</div>
         <div class="file-meta">
@@ -165,6 +169,7 @@
     </div>
   </div>
 
+  <script src="targets-data.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -160,7 +160,9 @@ describe("end-to-end pipeline", () => {
   });
 
   it("produces lint findings and a report", () => {
-    expect(report.stats.paragraphs).toBeGreaterThan(10);
+    // the abstract paragraph now lives in the structured abstract slot
+    // (Phase 1 item 7), so one paragraph moved out of the body flow
+    expect(report.stats.paragraphs).toBeGreaterThanOrEqual(10);
     expect(report.citations.length).toBeGreaterThanOrEqual(1);
     expect(report.source.sha256).toHaveLength(64);
   });

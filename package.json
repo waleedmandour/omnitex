@@ -1,16 +1,16 @@
 {
-  "name": "omnitex-desktop",
+  "name": "omnitex",
   "version": "0.1.0",
-  "description": "OmniTeX — convert Word (.docx) manuscripts to submission-ready LaTeX for journal templates. Privacy-first: zero network by default.",
+  "description": "OmniTeX \u2014 convert Word (.docx) manuscripts to submission-ready LaTeX for journal templates. Privacy-first: zero network by default.",
   "type": "module",
   "license": "MIT",
-  "author": "Waleed Abumandour",
+  "author": "Waleed Mandour",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/waleedmandour/omnitex-desktop.git"
+    "url": "git+https://github.com/waleedmandour/omnitex.git"
   },
   "bugs": {
-    "url": "https://github.com/waleedmandour/omnitex-desktop/issues"
+    "url": "https://github.com/waleedmandour/omnitex/issues"
   },
   "keywords": [
     "docx",
@@ -25,7 +25,7 @@
     "journal-templates"
   ],
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "bin": {
     "omnitex": "./dist/cli/omnitex.js"
@@ -37,18 +37,19 @@
     "THIRD_PARTY_NOTICES.md"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && npm run sync-targets",
     "test": "vitest run",
     "test:watch": "vitest",
     "lint": "eslint src tests",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "cli": "node --experimental-transform-types --no-warnings src/cli/omnitex.ts",
+    "cli": "npm run build && node dist/cli/omnitex.js",
     "compile-check": "npm run build && node dist/cli/omnitex.js convert examples/hello-manuscript.docx --target generic-article --out build/example --compile-check",
     "sidecar": "node scripts/build-sidecar.mjs",
     "app": "npm run build && npx tauri dev",
     "app:build": "npx tauri build",
     "icons": "node scripts/build-icons.mjs",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "sync-targets": "node scripts/sync-targets.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2",
@@ -62,5 +63,6 @@
     "typescript": "^5.7.2",
     "typescript-eslint": "^8.18.0",
     "vitest": "^2.1.8"
-  }
+  },
+  "homepage": "https://github.com/waleedmandour/omnitex#readme"
 }
