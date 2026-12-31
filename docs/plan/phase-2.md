@@ -9,7 +9,7 @@ Brief §9 Phase 2 mapped to what exists.
 | Lint rules L001–L070 | ✅ core set (L001, L010, L011, L020, L022, L023, L040, L050, L060, L070) | src/core/targets/lint.ts |
 | Citation review flow | ✅ report tables + lock-file overrides; UI deferred to v0.3 | src/export/pack.ts report |
 | Crossref lookup (opt-in, E3 consent) | ❌ v0.2 — interface stub only, zero network | — |
-| Bring-your-own template importer with hash check | ❌ v0.3 (lock file carries the hashes when used) | — |
+| Bring-your-own template importer with hash check | ✅ shipped (CLI `template add` + desktop card; SHA-256 per file in the profile and in omnitex.lock.json) | — |
 
 ## Operator actions tracked by the brief
 
