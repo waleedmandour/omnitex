@@ -13,6 +13,11 @@ export interface BuilderRun {
   text?: string;
   bold?: boolean | undefined;
   italic?: boolean | undefined;
+  vertAlign?: "superscript" | "subscript" | undefined;
+  underline?: string | boolean | undefined;
+  smallCaps?: boolean | undefined;
+  strike?: boolean | undefined;
+  sym?: { font: string; char: string } | undefined;
   omml?: string;
   citation?: string;
   fldSimple?: { instr: string; result: string };
@@ -55,7 +60,17 @@ function esc(s: string): string {
 }
 
 function runXml(p: BuilderRun): string {
-  const rpr = p.bold || p.italic ? `<w:rPr>${p.bold ? "<w:b/>" : ""}${p.italic ? "<w:i/>" : ""}</w:rPr>` : "";
+  const rprBits: string[] = [];
+  if (p.bold) rprBits.push("<w:b/>");
+  if (p.italic) rprBits.push("<w:i/>");
+  if (p.vertAlign) rprBits.push(`<w:vertAlign w:val="${p.vertAlign}"/>`);
+  if (p.underline) rprBits.push(`<w:u w:val="${p.underline === true ? "single" : p.underline}"/>`);
+  if (p.smallCaps) rprBits.push("<w:smallCaps/>");
+  if (p.strike) rprBits.push("<w:strike/>");
+  const rpr = rprBits.length > 0 ? `<w:rPr>${rprBits.join("")}</w:rPr>` : "";
+  if (p.sym !== undefined) {
+    return `<w:r><w:sym w:font="${esc(p.sym.font)}" w:char="${esc(p.sym.char)}"/></w:r>`;
+  }
   if (p.omml !== undefined) {
     return `<m:oMath>${p.omml}</m:oMath>`;
   }

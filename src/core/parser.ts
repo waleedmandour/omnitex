@@ -29,6 +29,7 @@ import type { ExtractedOccurrence} from "./citations/extractors.js";
 import { extractCitations, fieldOccurrence, readWordSources } from "./citations/extractors.js";
 import { ommlToLatex } from "./math/omml2latex.js";
 import { srcRectToTrim, imageFormatOf } from "./images/images.js";
+import { symCharToUnicode } from "./ooxml/sym-encoding.js";
 import { excerpt } from "./util/misc.js";
 
 export interface ParserResult {
@@ -49,6 +50,7 @@ export interface ParserResult {
     hyperlinkCount: number;
     listParaCount: number;
     bidiParaCount: number;
+    droppedSymCount: number;
   };
   /** Families found by the citation extractors. */
   citationFamilies: Set<string>;
@@ -69,6 +71,7 @@ export class DocumentParser {
     hyperlinkCount: 0,
     listParaCount: 0,
     bidiParaCount: 0,
+    droppedSymCount: 0,
   };
   readonly diagnostics: string[] = [];
   readonly bookmarks = new Map<string, { kind: "fig" | "tab" | "eq" | "other"; paraIndex: number }>();
@@ -330,6 +333,15 @@ export class DocumentParser {
     const fontHalfPoints = szEl ? Number(szEl.attrNs(NS.w, "val")) : null;
     const asciiFont = rPr?.childByLocal("rFonts")?.attrNs(NS.w, "ascii")?.toLowerCase() ?? "";
     const mono = asciiFont.includes("consol") || asciiFont.includes("courier");
+    // Phase 1 (item 1): keep vertical alignment and the remaining character
+    // formats instead of flattening them away.
+    const vertAlign = rPr?.childByLocal("vertAlign")?.attrNs(NS.w, "val") ?? null;
+    const sup = vertAlign === "superscript";
+    const sub = vertAlign === "subscript";
+    const uVal = rPr?.childByLocal("u")?.attrNs(NS.w, "val");
+    const underline = uVal !== null && uVal !== undefined && uVal !== "none";
+    const smallCaps = onOff(rPr?.childByLocal("smallCaps"));
+    const strike = onOff(rPr?.childByLocal("strike"));
 
     for (const c of r.children) {
       if (c.kind !== "element") continue;
@@ -340,9 +352,31 @@ export class DocumentParser {
             frame.result += c.textContent; // buffered until field type is known
           } else if (frame) {
             // text before separate is malformed; keep it (evidence)
-            out.push({ kind: "text", text: c.textContent, bold, italic, mono, fontHalfPoints });
+            out.push({ kind: "text", text: c.textContent, bold, italic, mono, fontHalfPoints, sup, sub, underline, smallCaps, strike });
           } else {
-            out.push({ kind: "text", text: c.textContent, bold, italic, mono, fontHalfPoints });
+            out.push({ kind: "text", text: c.textContent, bold, italic, mono, fontHalfPoints, sup, sub, underline, smallCaps, strike });
+          }
+          break;
+        }
+        case "w:sym": {
+          // Symbol runs: map through the font's legacy encoding (Symbol font),
+          // drop decorative fonts with a ledger row — never invent a glyph (P4).
+          const font = c.attrNs(NS.w, "font");
+          const hexChar = c.attrNs(NS.w, "char");
+          const mapped = hexChar ? symCharToUnicode(font, hexChar) : { text: null };
+          if (mapped.text !== null) {
+            out.push({ kind: "text", text: mapped.text, bold, italic, mono, fontHalfPoints, sup, sub, underline, smallCaps, strike });
+          } else {
+            this.stats.droppedSymCount++;
+            this.ledger.add({
+              kind: "dropped",
+              area: "text",
+              reasonCode: "DROP-SYM",
+              message: `Symbol run (font ${font ?? "unspecified"}, char ${hexChar ?? "?"}) has no Unicode equivalent and was dropped — insert the glyph as text if it is meaningful.`,
+              location: { nearestHeading: null, paraIndex },
+              confidence: null,
+              origin: "rule",
+            });
           }
           break;
         }
@@ -407,7 +441,7 @@ export class DocumentParser {
           break;
         }
         default:
-          // w:sym and unknown run children: dropped (rare decorative glyphs)
+          // unknown run children: no content
           break;
       }
     }
@@ -774,6 +808,13 @@ export class DocumentParser {
 
 /* ------------------------------------------------------------------ types -- */
 
+/** OOXML on/off element: present without val = on, val="0"/"false"/"off" = off. */
+function onOff(el: XElement | null | undefined): boolean {
+  if (!el) return false;
+  const v = el.attrNs(NS.w, "val");
+  return v !== "0" && v !== "false" && v !== "off";
+}
+
 /** Run as built by the parser before final stripping. */
 interface RunImpl {
   kind: "text" | "math" | "citation" | "footnote-ref" | "image" | "link" | "cross-ref";
@@ -781,6 +822,11 @@ interface RunImpl {
   bold?: boolean;
   italic?: boolean;
   mono?: boolean;
+  sup?: boolean;
+  sub?: boolean;
+  underline?: boolean;
+  smallCaps?: boolean;
+  strike?: boolean;
   fontHalfPoints?: number | null;
   latex?: string;
   display?: boolean;
@@ -820,7 +866,18 @@ function runText(r: RunImpl): string {
 function stripFont(r: RunImpl): Run {
   switch (r.kind) {
     case "text":
-      return { kind: "text", text: r.text ?? "", bold: !!r.bold, italic: !!r.italic, mono: !!r.mono };
+      return {
+        kind: "text",
+        text: r.text ?? "",
+        bold: !!r.bold,
+        italic: !!r.italic,
+        mono: !!r.mono,
+        sup: !!r.sup,
+        sub: !!r.sub,
+        underline: !!r.underline,
+        smallCaps: !!r.smallCaps,
+        strike: !!r.strike,
+      };
     case "math":
       return {
         kind: "math",

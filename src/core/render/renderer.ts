@@ -200,6 +200,8 @@ function emitPreamble(out: string[], target: TargetManifest, ms: Manuscript, use
     dynamic.add("amssymb");
     dynamic.add("bm");
   }
+  // strikethrough runs use \sout (ulem); [normalem] keeps \emph as italics
+  if (bodyHasStrike(ms.body)) dynamic.add("ulem");
   if (target.bibliography === "natbib-numeric" || target.bibliography === "natbib-authoryear") {
     dynamic.add("natbib");
   }
@@ -214,7 +216,8 @@ function emitPreamble(out: string[], target: TargetManifest, ms: Manuscript, use
   const ordered = [...all].filter((p) => p !== "hyperref").sort();
   for (const pkg of ordered) {
     usedPackages.add(pkg);
-    out.push(`\\usepackage{${pkg}}`);
+    if (pkg === "ulem") out.push("\\usepackage[normalem]{ulem}");
+    else out.push(`\\usepackage{${pkg}}`);
   }
   if (all.has("hyperref")) {
     usedPackages.add("hyperref");
@@ -525,11 +528,20 @@ function emitTable(
 function renderRun(run: Run, ctx: RenderContext, ms: Manuscript, engine: "pdflatex" | "xelatex"): string {
   switch (run.kind) {
     case "text": {
-      let s = run.text;
-      if (run.bold) s = `\\textbf{${textToTex(s, engine)}}`;
-      else if (run.italic) s = `\\emph{${textToTex(s, engine)}}`;
-      else if (run.mono) s = `\\texttt{${textToTex(s, engine)}}`;
-      else s = textToTex(s, engine);
+      // Compose every character format instead of an if/else chain — a
+      // bold+italic run must render both (Phase 1 item 1), and superscript /
+      // subscript / underline / small caps / strikethrough are kept.
+      const inner = textToTex(run.text, engine);
+      if (inner === "") return "";
+      let s = inner;
+      if (run.italic) s = `\\emph{${s}}`;
+      if (run.bold) s = `\\textbf{${s}}`;
+      if (run.mono) s = `\\texttt{${s}}`;
+      if (run.smallCaps) s = `\\textsc{${s}}`;
+      if (run.underline) s = `\\underline{${s}}`;
+      if (run.strike) s = `\\sout{${s}}`;
+      if (run.sup) s = `\\textsuperscript{${s}}`;
+      else if (run.sub) s = `\\textsubscript{${s}}`;
       return s;
     }
     case "math":
@@ -586,6 +598,16 @@ function renderCitationImpl(
 }
 
 /* ------------------------------------------------------------------ helpers -- */
+
+function bodyHasStrike(body: BodyItem[]): boolean {
+  for (const b of body) {
+    if (b.kind !== "para") continue;
+    for (const r of b.runs) {
+      if (r.kind === "text" && r.strike) return true;
+    }
+  }
+  return false;
+}
 
 function sanitizeLabel(s: string): string {
   return s.replace(/[^\p{L}\p{N}-]+/gu, "-").replace(/^-+|-+$/g, "").toLowerCase().slice(0, 60) || "x";

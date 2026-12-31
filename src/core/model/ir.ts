@@ -262,6 +262,15 @@ export interface RunText {
   bold: boolean;
   italic: boolean;
   mono: boolean;
+  /** w:vertAlign superscript/subscript (Phase 1: kept, not flattened). */
+  sup?: boolean;
+  sub?: boolean;
+  /** w:u (val ≠ none). */
+  underline?: boolean;
+  /** w:smallCaps. */
+  smallCaps?: boolean;
+  /** w:strike. */
+  strike?: boolean;
 }
 export interface RunMath {
   kind: "math";
