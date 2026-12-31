@@ -323,6 +323,10 @@ export interface ParagraphBlock {
   outlineLevel: number | null;
   numId: number | null;
   ilvl: number | null;
+  /** numbering.xml lookup for numId: true = ordered (decimal/roman/letter),
+   *  false = unordered (bullet), null = not a list. Drives enumerate vs
+   *  itemize (Phase 2 item 13). */
+  listOrdered: boolean | null;
   alignment: string | null;
   bidi: boolean;
   lang: string | null;

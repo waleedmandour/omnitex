@@ -196,6 +196,11 @@ async function main(): Promise<number> {
 
     const lint = lintProject({ manuscript, manifest: target, render, clsAvailable: target.clsBundled });
 
+    // Content-forced engine switch (Phase 2 item 13): Arabic text in a
+    // pdflatex target flips the project to XeLaTeX — latexmkrc and the report
+    // record the engine that is actually used.
+    const effectiveTarget = render.engineOverride ? { ...target, engine: render.engineOverride } : target;
+
     // Bring-your-own class targets (sn-jnl, interact, lre): main.tex references
     // a class the author must import, so also render a generic-article preview
     // that compiles standalone (the lint finding already says so).
@@ -213,7 +218,7 @@ async function main(): Promise<number> {
 
     const { zip, report, files } = exportZip({
       manuscript,
-      target,
+      target: effectiveTarget,
       render,
       lint,
       ledger,

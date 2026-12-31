@@ -16,6 +16,7 @@ function makeCellPara(text: string): ParagraphBlock {
     outlineLevel: null,
     numId: null,
     ilvl: null,
+    listOrdered: null,
     alignment: null,
     bidi: false,
     lang: null,

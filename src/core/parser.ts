@@ -89,10 +89,13 @@ export class DocumentParser {
   wordSources: Map<string, BibFields> = new Map();
   /** Class-level field stack: fields span runs (R8.4.1). */
   private fieldStack: Array<{ instruction: string; result: string; sawSep: boolean }> = [];
+  /** numId → ordered? from word/numbering.xml (Phase 2 item 13). */
+  private numberingFormats: Map<number, boolean> = new Map();
 
   /** Parse the main document body. */
   parse(): ParserResult["body"] {
     this.wordSources = readWordSources(this.pkg);
+    this.numberingFormats = loadNumberingFormats(this.pkg);
     const doc = this.pkg.readXml(this.pkg.documentPath);
     const body = doc.child("w:body");
     if (!body) {
@@ -144,6 +147,7 @@ export class DocumentParser {
       outlineLevel: null,
       numId: null,
       ilvl: null,
+    listOrdered: null,
       alignment: null,
       bidi: false,
       lang: null,
@@ -167,6 +171,7 @@ export class DocumentParser {
     const numPr = pPr?.childByLocal("numPr");
     const numId = numPr?.childByLocal("numId")?.attrNs(NS.w, "val") ?? null;
     const ilvl = numPr?.childByLocal("ilvl")?.attrNs(NS.w, "val") ?? null;
+    const listOrdered = numId !== null ? (this.numberingFormats.get(Number(numId)) ?? false) : null;
     const jc = pPr?.childByLocal("jc")?.attrNs(NS.w, "val") ?? null;
     const bidi = pPr?.childByLocal("bidi") !== null && pPr?.childByLocal("bidi") !== undefined;
     if (bidi) this.stats.bidiParaCount++;
@@ -193,6 +198,7 @@ export class DocumentParser {
       outlineLevel,
       numId: numId !== null ? Number(numId) : null,
       ilvl: ilvl !== null ? Number(ilvl) : null,
+      listOrdered,
       alignment: jc,
       bidi,
       lang: null,
@@ -765,6 +771,7 @@ export class DocumentParser {
                 outlineLevel: null,
                 numId: null,
                 ilvl: null,
+    listOrdered: null,
                 alignment: null,
                 bidi: false,
                 lang: null,
@@ -950,6 +957,42 @@ function stripFont(r: RunImpl): Run {
 function firstBookmark(p: XElement): string | null {
   // bookmark names live in w:name (w:val does not exist here)
   return p.find("w:bookmarkStart")?.attrNs(NS.w, "name") ?? null;
+}
+
+const ORDERED_NUM_FORMATS = new Set([
+  "decimal", "decimalEnclosedCircle", "decimalEnclosedFullstop", "decimalEnclosedParen",
+  "lowerLetter", "upperLetter", "lowerRoman", "upperRoman", "ordinal",
+  "arabicAlpha", "hebrew1", "hebrew2", "arabicAbjad", "chineseCounting",
+]);
+
+/**
+ * numId → ordered? from word/numbering.xml (Phase 2 item 13). Missing part or
+ * unknown numId → unordered fallback (safe: itemize always compiles).
+ */
+function loadNumberingFormats(pkg: OoxmlPackage): Map<number, boolean> {
+  const out = new Map<number, boolean>();
+  try {
+    if (!pkg.hasPart("word/numbering.xml")) return out;
+    const root = pkg.readXml("word/numbering.xml");
+    const abstractFormats = new Map<string, boolean>();
+    for (const abs of root.childrenByLocal("abstractNum")) {
+      const absId = abs.attrNs(NS.w, "abstractNumId");
+      if (!absId) continue;
+      const lvl0 = abs.findAllByLocal("lvl").find((l) => l.attrNs(NS.w, "ilvl") === "0") ?? abs.findAllByLocal("lvl")[0];
+      const fmt = lvl0?.childByLocal("numFmt")?.attrNs(NS.w, "val") ?? null;
+      abstractFormats.set(absId, fmt !== null && ORDERED_NUM_FORMATS.has(fmt));
+    }
+    for (const num of root.childrenByLocal("num")) {
+      const numId = num.attrNs(NS.w, "numId");
+      const absId = num.childByLocal("abstractNumId")?.attrNs(NS.w, "val");
+      if (!numId || !absId) continue;
+      const ordered = abstractFormats.get(absId);
+      if (ordered !== undefined) out.set(Number(numId), ordered);
+    }
+  } catch {
+    // a damaged numbering part degrades to unordered lists
+  }
+  return out;
 }
 
 function parseVmlSize(style: string | null): { cx: number | null; cy: number | null } | null {

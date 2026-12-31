@@ -55,6 +55,7 @@ export function assembleManuscript(
         outlineLevel: null,
         numId: null,
         ilvl: null,
+    listOrdered: null,
         alignment: null,
         bidi: false,
         lang: null,
