@@ -661,7 +661,9 @@ function renderCitationImpl(
   const cmd = occ.authorOnly ? "\\citet" : occ.suppressAuthor ? "\\citeyearpar" : "\\citep";
   const pre = occ.prefix ? `[${escapeTex(occ.prefix)}]` : "";
   const post = occ.locator ? `[${escapeTex(occ.locator)}]` : occ.suffix ? `[${escapeTex(occ.suffix)}]` : "";
-  const opts = pre && post ? `${pre}${post}` : pre || post;
+  // natbib reads ONE optional argument as the postnote — a prefix alone must
+  // get an empty second bracket or it prints as a suffix (Phase 2 item 14)
+  const opts = pre && post ? `${pre}${post}` : pre ? `${pre}[]` : post;
   return `${cmd}${opts}{${keys.join(",")}}`;
 }
 
