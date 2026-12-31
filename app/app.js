@@ -5,6 +5,22 @@
 const { invoke } = window.__TAURI__.core;
 const { open } = window.__TAURI__.dialog;
 
+/* ---------- user templates (Phase 4 item 28) ---------- */
+async function addTemplate() {
+  const path = await open({
+    multiple: false,
+    filters: [{ name: "LaTeX templates", extensions: ["zip", "cls"] }],
+  });
+  if (!path) return;
+  try {
+    const raw = await invoke("run_template_cli", { args: ["template", "add", String(path)] });
+    const text = typeof raw === "string" ? raw : JSON.stringify(raw);
+    $("template-status").textContent = String(text).split("\n")[0] ?? "Imported.";
+  } catch (err) {
+    $("template-status").textContent = String(err).split("\n")[0];
+  }
+}
+
 /* ---------- static target catalogue ---------------------------------------
  * GENERATED source of truth: app/targets-data.js (from the registry in
  * src/core/targets/targets.ts via scripts/sync-targets.mjs — Phase 3 item 20).
@@ -192,6 +208,7 @@ function renderTargets() {
 
 /* ---------- step 3: convert ---------- */
 $("btn-back-open").addEventListener("click", () => show("screen-open"));
+$("btn-add-template").addEventListener("click", addTemplate);
 
 $("btn-convert").addEventListener("click", async () => {
   if (!selectedTarget || !filePath) return;
