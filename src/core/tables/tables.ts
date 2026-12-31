@@ -7,7 +7,7 @@
  * inside cells become \footnotemark/\footnotetext.
  */
 
-import type { ParagraphBlock, Run, TableBlock } from "../model/ir.js";
+import type { ParagraphBlock, Run, TableBlock, TableCell, TableRowBlock } from "../model/ir.js";
 
 export interface TableRenderOptions {
   /** Maximum cells before a long table is forced. */
@@ -108,52 +108,79 @@ function countColumns(table: TableBlock): number {
 
 function buildGrid(table: TableBlock, nCols: number, renderCellParas: CellRenderer, warnings: string[]): Array<Array<GridCell | null>> {
   const grid: Array<Array<GridCell | null>> = [];
-  const continuation: Map<string, { cell: GridCell; remaining: number }> = new Map();
+  // Active vertical spans: start column → remaining continuation rows.
+  // Phase 1 item 5: spans are tracked per column and continuation cells are
+  // matched by their true column index (walked via gridSpan), never by
+  // "first continue cell in the row".
+  const openSpans = new Map<number, { cell: GridCell; remaining: number }>();
+
+  /** The cell of `row` that occupies grid column `col` (via gridSpan walk). */
+  const cellAtColumn = (row: TableRowBlock, col: number): TableCell | null => {
+    let c = 0;
+    for (const cell of row.cells) {
+      if (col >= c && col < c + cell.gridSpan) return cell;
+      c += cell.gridSpan;
+    }
+    return null;
+  };
 
   for (let r = 0; r < table.rows.length; r++) {
+    const srcRow = table.rows[r]!;
     const row: Array<GridCell | null> = new Array(nCols).fill(null);
     let col = 0;
-    // continue vertical merges from previous rows
-    for (const [key, state] of [...continuation.entries()]) {
-      const startCol = Number(key.split(":")[1]!);
-      if (state.remaining > 0) {
-        row[startCol] = { ...state.cell, skipped: true };
-        state.remaining--;
-        if (state.remaining === 0) continuation.delete(key);
-      }
-    }
-    for (const cell of table.rows[r]!.cells) {
-      // find the next free column
-      while (col < nCols && row[col] !== null) col++;
-      if (col >= nCols) {
+    for (const cell of srcRow.cells) {
+      const cellCol = col;
+      col += cell.gridSpan;
+      if (cellCol >= nCols) {
         warnings.push(`table row ${r + 1} has more cells than the grid (${nCols} columns) — extra cells dropped`);
         break;
+      }
+      if (cell.vMerge === "continue") {
+        const span = openSpans.get(cellCol);
+        if (span) {
+          // continuation of a restart above: placeholder cell marked skipped
+          row[cellCol] = { ...span.cell, colSpan: cell.gridSpan, skipped: true };
+          span.remaining--;
+          if (span.remaining <= 0) openSpans.delete(cellCol);
+        } else {
+          // continue cell without a restart above (row deleted in Word):
+          // keep the slot as an empty cell so the geometry stays aligned
+          row[cellCol] = {
+            text: "",
+            colSpan: cell.gridSpan,
+            rowSpan: 1,
+            header: srcRow.header,
+            repeatHeader: srcRow.header,
+            skipped: false,
+            alignment: "l",
+          };
+        }
+        continue;
       }
       const text = renderCellParas(cell.paragraphs).trim();
       const gc: GridCell = {
         text,
         colSpan: cell.gridSpan,
-        rowSpan: cell.vMerge === "restart" ? 1 : 1,
-        header: table.rows[r]!.header,
-        repeatHeader: table.rows[r]!.header,
+        rowSpan: 1,
+        header: srcRow.header,
+        repeatHeader: srcRow.header,
         skipped: false,
         alignment: "l",
       };
-      row[col] = gc;
+      row[cellCol] = gc;
       if (cell.vMerge === "restart") {
-        // count how many following rows continue this merge
+        // count following rows whose cell at THIS column continues the merge
         let span = 1;
         for (let rr = r + 1; rr < table.rows.length; rr++) {
-          const nextCell = table.rows[rr]!.cells.find((c) => c.vMerge === "continue");
-          if (!nextCell) break;
+          const nextCell = cellAtColumn(table.rows[rr]!, cellCol);
+          if (!nextCell || nextCell.vMerge !== "continue") break;
           span++;
         }
         if (span > 1) {
           gc.rowSpan = span;
-          continuation.set(`${r}:${col}`, { cell: gc, remaining: span - 1 });
+          openSpans.set(cellCol, { cell: gc, remaining: span - 1 });
         }
       }
-      col += cell.gridSpan;
     }
     grid.push(row);
   }
