@@ -17,5 +17,7 @@
   "frontMatterMacros": "elsarticle",
   "notes": [
     "Elsevier's separate CAS templates are a different family — not covered in v0.1."
-  ]
+  ],
+  "verifiedVersion": "3.5 (2026-01-09)",
+  "verifiedAt": "2026-12-31"
 }

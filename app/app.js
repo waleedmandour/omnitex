@@ -5,16 +5,23 @@
 const { invoke } = window.__TAURI__.core;
 const { open } = window.__TAURI__.dialog;
 
-/* ---------- static target catalogue (mirrors src/core/targets/targets.ts) --- */
-const TARGETS = [
+/* ---------- static target catalogue ---------------------------------------
+ * GENERATED source of truth: app/targets-data.js (from the registry in
+ * src/core/targets/targets.ts via scripts/sync-targets.mjs — Phase 3 item 20).
+ * The fallback below only covers a shell started without the generated file.
+ * ------------------------------------------------------------------------ */
+const TARGETS_FALLBACK = [
   { id: "generic-article", name: "Generic article", pub: "Journal-agnostic (default)", bundled: true, engine: "pdflatex", note: "Compiles with any TeX Live from the last decade — use it when the journal has no class of its own." },
   { id: "acmart", name: "ACM", pub: "acmart · XeLaTeX", bundled: true, engine: "xelatex", note: "ACM sigconf/review. Set review + anonymous flags yourself at submission time. Compiler must be XeLaTeX in Overleaf." },
   { id: "elsarticle", name: "Elsevier", pub: "elsarticle", bundled: true, engine: "pdflatex", note: "Elsevier preprint/12pt with \\corref, \\ead and \\affiliation macros. CAS templates are a different family — not covered yet." },
   { id: "softwarex", name: "SoftwareX", pub: "Elsevier · elsarticle (authoryear)", bundled: true, engine: "pdflatex", note: "SoftwareX uses elsarticle with author-year references; \\journal{SoftwareX} is emitted. Complete the journal's 'Current code version' block from the author pack before submitting." },
   { id: "sn-jnl", name: "Springer Nature", pub: "sn-jnl", bundled: false, engine: "pdflatex", note: "Bring-your-own class: import sn-jnl.cls + sn-basic.bst from the journal's author pack. A standalone preview-main.tex compiles meanwhile." },
   { id: "lre", name: "Lang. Resources & Evaluation", pub: "Springer · sn-jnl + APA 7", bundled: false, engine: "pdflatex", note: "Springer's template with the sn-apa reference style (author-year). Import sn-jnl.cls and sn-apa.bst from the author pack; a standalone preview compiles meanwhile." },
-  { id: "interact", name: "Taylor & Francis", pub: "interact", bundled: false, engine: "pdflatex", note: "Bring-your-own only: interact.cls ships without a licence statement, so import it from the T&F author pack. A standalone preview compiles meanwhile." },
+  { id: "interact", name: "Taylor & Francis", pub: "Taylor & Francis", bundled: false, engine: "pdflatex", note: "Bring-your-own only: interact.cls ships without a licence statement, so import it from the T&F author pack. A standalone preview compiles meanwhile." },
 ];
+const TARGETS = Array.isArray(window.OMNITEX_TARGETS) && window.OMNITEX_TARGETS.length > 0
+  ? window.OMNITEX_TARGETS.map((t) => ({ pub: t.publisher, ...t }))
+  : TARGETS_FALLBACK;
 
 /* ---------- state ---------- */
 let filePath = null;
@@ -170,6 +177,7 @@ function renderTargets() {
       <div class="t-meta">
         <span class="t-chip ${t.bundled ? "bundled" : "byo"}">${t.bundled ? "class bundled" : "bring-your-own class"}</span>
         <span class="t-chip">${t.engine}</span>
+        ${t.verifiedVersion ? `<span class="t-chip" title="verified against the official sample">template v${esc(String(t.verifiedVersion))} · ${esc(String(t.verifiedAt ?? ""))}</span>` : ""}
       </div>`;
     btn.addEventListener("click", () => {
       selectedTarget = t;
@@ -207,6 +215,8 @@ $("btn-convert").addEventListener("click", async () => {
     });
     lastOutDir = report.outDir ?? outDir;
     lastZipPath = report.zipPath ?? null;
+    // "Open report" shows the human-readable HTML; the machine JSON is at
+    // reportJsonPath (Phase 5 item 29)
     lastReportPath = report.reportPath ?? `${outDir}/project/conversion-report.html`;
     renderResult(report);
     show("screen-result");

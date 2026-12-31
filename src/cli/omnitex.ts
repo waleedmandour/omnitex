@@ -318,7 +318,10 @@ async function main(): Promise<number> {
         lintFindings: report.lint,
         placeholders: report.placeholders,
         nearDuplicates: report.nearDuplicates,
-        reportPath: join(outDir, "project", "conversion-report.json"),
+        // the human-facing report is the HTML; the JSON stays available for
+        // integrations (Phase 5 item 29: "Open report" must not open the JSON)
+        reportPath: join(outDir, "project", "conversion-report.html"),
+        reportJsonPath: join(outDir, "project", "conversion-report.json"),
       }));
       console.log("OMNITEX_JSON_END");
     }

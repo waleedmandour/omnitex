@@ -12,11 +12,16 @@
   },
   "texLiveRequirement": "any",
   "packages": [],
-  "bibliography": "class-native",
-  "bstFile": "interactapasort",
+  "bibliography": "natbib-authoryear",
+  "bstFile": "apacite",
   "frontMatterMacros": "interact",
   "notes": [
-    "You must supply interact.cls (and interactapasort.bst if using the APA style) from the journal's author pack.",
+    "You must supply interact.cls (v1.05 is the current T&F version; not on CTAN) and apacite.bst from the journal's author pack.",
+    "Verified against the official interactapasample v1.05: keywords live in a 'keywords' ENVIRONMENT (never \\PACS), the class does NOT load natbib — the sample loads [longnamesfirst,sort]{natbib} + \\bibpunct; the current reference style is apacite (the old interactapasort.bst no longer ships).",
     "OmniTeX still renders a compilable generic-article preview when the class is missing."
-  ]
+  ],
+  "verifiedVersion": "1.05 (2017-07-31)",
+  "verifiedAt": "2026-12-31",
+  "natbibOptions": "longnamesfirst,sort",
+  "natbibBibpunct": "\\bibpunct[, ]{(}{)}{;}{a}{,}{,}"
 }

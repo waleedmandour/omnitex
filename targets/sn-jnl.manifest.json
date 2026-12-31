@@ -17,6 +17,9 @@
   "frontMatterMacros": "sn-jnl",
   "notes": [
     "eJP needs the pdflatex option (E7); it is fixed in the document class line.",
-    "Only TeX Live 2018-era packages are requested in the preamble."
-  ]
+    "Verified against sn-jnl template v3 (December 2023): the CLASS sets \\bibliographystyle from the reference-style option — OmniTeX must not emit one. The APA bst is sn-apacite.bst ('sn-apa' is only the class option). Author macros: \\author*{\\fnm{}\\sur{}} + \\email; affiliations \\affil[n]{\\orgname{}, \\orgaddress{\\city{}, …}}; only the corresponding author is starred."
+  ],
+  "verifiedVersion": "3 (December 2023)",
+  "verifiedAt": "2026-12-31",
+  "classSetsBibliographystyle": true
 }
