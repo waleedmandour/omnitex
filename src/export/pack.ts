@@ -85,6 +85,9 @@ export interface ProjectInput {
    *  (main.tex references a class OmniTeX does not bundle — licensing). The
    *  preview compiles standalone until the author imports the class file. */
   previewMainTex?: string;
+  /** User-template files copied verbatim into template/ with hashes recorded
+   *  in the lock file (Phase 4 item 27). */
+  templateFiles?: Array<{ name: string; sha256: string; bytes: Uint8Array }>;
 }
 
 export interface ProjectResult {
@@ -157,6 +160,15 @@ export function buildProject(input: ProjectInput): ProjectResult {
     }
   }
 
+  // ---- user template files (Phase 4 item 27): copied verbatim under
+  // template/, hashes recorded in the lock file
+  if (input.templateFiles) {
+    for (const f of input.templateFiles) {
+      const base = f.name.split("/").pop() ?? f.name;
+      files.push({ name: `template/${base}`, data: f.bytes });
+    }
+  }
+
   // ---- latexmkrc (engine per manifest)
   files.push({ name: "latexmkrc", data: text(latexmkrc(target)) });
 
@@ -207,6 +219,7 @@ function buildLockFile(input: ProjectInput, figures: Map<string, FigureOutput>):
       sizeBytes: input.source.sizeBytes,
     },
     target: input.target.id,
+    ...(input.templateFiles ? { template: { files: input.templateFiles.map((f) => ({ name: f.name, sha256: f.sha256 })) } } : {}),
     citeKeys: keyById,
     figures: [...figures.values()].map((f) => ({ id: f.figureId, file: `figures/${f.outName}.${f.ext}` })),
   };

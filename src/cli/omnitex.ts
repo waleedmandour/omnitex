@@ -10,7 +10,7 @@
  * Exit codes: 0 success · 2 usage error · 3 package error · 4 conversion error.
  */
 
-import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, mkdtempSync } from "node:fs";
 import { resolve, basename, join } from "node:path";
 import { OoxmlPackage } from "../core/ooxml/package.js";
 import { PackageError } from "../core/ooxml/zip.js";
@@ -37,6 +37,8 @@ interface CliArgs {
   bundle?: string | undefined;
   lock?: string | undefined;
   json?: boolean;
+  template?: string | undefined;
+  name?: string | undefined;
 }
 
 function parseArgs(argv: string[]): CliArgs | null {
@@ -72,10 +74,17 @@ function parseArgs(argv: string[]): CliArgs | null {
       case "--json":
         args.json = true;
         break;
+      case "--template":
+        args.template = rest[++i];
+        break;
+      case "--name":
+        args.name = rest[++i];
+        break;
       default:
         if (a.startsWith("--")) return null;
         if (!args.file) args.file = a;
         else if (args.command === "") args.command = a;
+        else if (args.command === "template" && args.target === undefined) args.target = a;
         else return null;
     }
   }
@@ -88,7 +97,11 @@ function usage(): string {
     "",
     "Usage:",
     "  omnitex convert <file.docx> --target <id> [--out DIR] [--zip] [--compile-check] [--pdf]\n" +
-    "                                [--tectonic PATH] [--bundle FILE] [--lock FILE] [--json]",
+    "                                [--tectonic PATH] [--bundle FILE] [--lock FILE] [--json]\n" +
+    "                                [--template <id>]",
+    "  omnitex template add <file.zip|.cls> [--sample file.tex] [--name <label>]",
+    "  omnitex template list",
+    "  omnitex template remove <id>",
     "  omnitex preflight <file.docx> [--json]",
     "  omnitex targets",
     "  omnitex --version",
@@ -148,6 +161,10 @@ async function main(): Promise<number> {
     return 0;
   }
 
+  if (args.command === "template") {
+    return templateCommand(args);
+  }
+
   if (args.command !== "convert") {
     console.error(usage());
     return 2;
@@ -156,8 +173,19 @@ async function main(): Promise<number> {
     console.error("convert: missing <file.docx>");
     return 2;
   }
-  const targetId = args.target ?? "generic-article";
-  const target = getTarget(targetId);
+  let targetOverride: TargetManifest | null = null;
+  let templateFiles: Array<{ name: string; sha256: string; bytes: Uint8Array }> | null = null;
+  if (args.template) {
+    const entry = loadTemplateStoreEntry(args.template);
+    if (!entry) {
+      console.error(`convert: unknown template "${args.template}" — see: omnitex template list`);
+      return 2;
+    }
+    targetOverride = buildTemplateManifest(entry.profile);
+    templateFiles = loadTemplateStoreFiles(entry.dir);
+  }
+  const targetId = args.target ?? (args.template ? `template-${args.template}` : "generic-article");
+  const target = targetOverride ?? getTarget(args.target ?? "generic-article");
   if (!target) {
     console.error(`convert: unknown target "${targetId}" — available: ${TARGET_IDS.join(", ")}`);
     return 2;
@@ -219,6 +247,7 @@ async function main(): Promise<number> {
     const { zip, report, files } = exportZip({
       manuscript,
       target: effectiveTarget,
+      ...(templateFiles ? { templateFiles } : {}),
       render,
       lint,
       ledger,
@@ -343,3 +372,173 @@ main().then(
     process.exit(1);
   },
 );
+
+/* ------------------------------------------------------ templates (Phase 4) -- */
+
+import { readdirSync, rmSync, existsSync, copyFileSync, mkdirSync as mkDirSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { basename as baseName } from "node:path";
+import { buildZip as buildTemplateZip } from "../core/ooxml/zip.js";
+import { importTemplateZip, type TemplateProfile } from "../core/templates/importer.js";
+import type { TargetManifest } from "../core/targets/targets.js";
+
+interface TemplateStoreEntry {
+  dir: string;
+  profile: TemplateProfile;
+}
+
+function templateStoreRoot(): string {
+  return process.env.OMNITEX_TEMPLATES_DIR ?? join(homedir(), ".omnitex", "templates");
+}
+
+function readStoreProfile(dir: string): TemplateProfile {
+  return JSON.parse(readFileSync(join(dir, "template.json"), "utf-8")) as TemplateProfile;
+}
+
+function loadTemplateStoreEntry(id: string): TemplateStoreEntry | null {
+  const dir = join(templateStoreRoot(), id);
+  const profilePath = join(dir, "template.json");
+  if (!existsSync(profilePath)) return null;
+  return { dir, profile: readStoreProfile(dir) };
+}
+
+function loadTemplateStoreFiles(dir: string): Array<{ name: string; sha256: string; bytes: Uint8Array }> {
+  const out: Array<{ name: string; sha256: string; bytes: Uint8Array }> = [];
+  const filesDir = join(dir, "files");
+  if (!existsSync(filesDir)) return out;
+  for (const name of readdirSync(filesDir).sort()) {
+    const bytes = readFileSync(join(filesDir, name));
+    out.push({ name, sha256: sha256HexSync(bytes), bytes });
+  }
+  return out;
+}
+
+/** The renderer target a stored template drives (Phase 4 item 25). */
+function buildTemplateManifest(profile: TemplateProfile): TargetManifest {
+  const macros = profile.family === "generic" ? "generic" : profile.family;
+  return {
+    id: `template-${profile.id}`,
+    name: `User template: ${profile.name}`,
+    publisher: "User template",
+    engine: profile.engine,
+    documentclass: profile.documentclass,
+    clsBundled: false,
+    clsUpstream: null,
+    texLiveRequirement: "any",
+    packages: profile.packages,
+    bibliography: profile.bibliography,
+    bstFile: profile.bstFile,
+    frontMatterMacros: macros,
+    classSetsBibliographystyle: profile.classSetsBibliographystyle,
+    ...(profile.preambleLines.length > 0 ? { customPreamble: profile.preambleLines } : {}),
+    templateId: profile.id,
+    notes: profile.notes,
+  };
+}
+
+/** Plain-language missing-package report (Phase 4 item 26). */
+function missingPackagesFromLog(log: string): string[] {
+  const missing = new Set<string>();
+  for (const m of log.matchAll(/File `([^']+\.sty)' not found/g)) missing.add(m[1]!);
+  return [...missing];
+}
+
+async function templateCommand(args: CliArgs): Promise<number> {
+  const sub = args.file ?? "";
+  if (sub === "add") {
+    const src = resolve(args.target ?? "");
+    if (!src || !existsSync(src)) {
+      console.error("template add: missing <file.zip | file.cls> — see usage");
+      return 2;
+    }
+    // the positional after "add" lands in args.target (next --flag-free slot)
+    if (!src || !existsSync(src)) {
+      console.error("template add: missing <file.zip | file.cls> — see: omnitex template add --help");
+      return 2;
+    }
+    const bytes = readFileSync(src);
+    // assemble a zip from bare .cls/.sty/.bst inputs; a sample .tex travels along
+    let zipBytes: Uint8Array = bytes;
+    if (!src.toLowerCase().endsWith(".zip")) {
+      const inputs = [{ name: baseName(src), data: bytes }];
+      zipBytes = buildTemplateZip(inputs);
+    }
+    let result;
+    try {
+      result = importTemplateZip(zipBytes, args.name ?? undefined);
+    } catch (e) {
+      console.error(`template add failed: ${e instanceof Error ? e.message : String(e)}`);
+      return 4;
+    }
+    const { profile, files } = result;
+    const dir = join(templateStoreRoot(), profile.id);
+    mkDirSync(join(dir, "files"), { recursive: true });
+    writeFileSync(join(dir, "template.json"), JSON.stringify(profile, null, 2) + "\n");
+    for (const f of files) {
+      writeFileSync(join(dir, "files", baseName(f.name)), f.bytes);
+    }
+    console.log(`Imported template "${profile.name}" (id: ${profile.id}, family: ${profile.family})`);
+    console.log(`  class:    ${profile.documentclass}`);
+    console.log(`  engine:   ${profile.engine}`);
+    console.log(`  refs:     ${profile.bibliography}${profile.bstFile ? ` (${profile.bstFile})` : ""}${profile.classSetsBibliographystyle ? " — the class sets \\bibliographystyle itself" : ""}`);
+    console.log(`  files:    ${profile.files.length} kept, ${profile.rejected.length} rejected`);
+    for (const r of profile.rejected) console.log(`    rejected: ${r.name} — ${r.reason}`);
+    for (const m of profile.mappings) {
+      console.log(`  ${m.status === "mapped" ? "mapped  " : "FLAGGED "} ${m.slot.padEnd(12)} ← ${m.source}`);
+    }
+    // trial compile (Phase 4 item 26) when the sample has a document body
+    const sample = files.find((f) => f.role === "sample");
+    if (sample && /\\begin\{document\}/.test(new TextDecoder().decode(sample.bytes))) {
+      const trialDir = mkdtempSync(join(tmpdir(), "omnitex-trial-"));
+      try {
+        for (const f of files) {
+          copyFileSync(join(dir, "files", baseName(f.name)), join(trialDir, baseName(f.name)));
+        }
+        const res = await compileCheck(trialDir, baseName(sample.name));
+        if (res.ran) {
+          const missing = missingPackagesFromLog(res.logTail);
+          if (res.ok) {
+            console.log("  trial compile: OK — the sample compiles with your TeX installation.");
+          } else if (missing.length > 0) {
+            console.log("  trial compile: the sample needs LaTeX packages you do not have yet:");
+            for (const p of missing) console.log(`    - ${p} (install with your TeX distribution, e.g. tlmgr install ${p.replace(/\.sty$/, "")})`);
+          } else {
+            console.log("  trial compile: the sample itself did not compile (missing figures or data it references) — conversion still works.");
+          }
+        } else {
+          console.log("  trial compile: skipped — no TeX engine found; install one to preview.");
+        }
+      } finally {
+        rmSync(trialDir, { recursive: true, force: true });
+      }
+    }
+    return 0;
+  }
+  if (sub === "list") {
+    const root = templateStoreRoot();
+    if (!existsSync(root)) {
+      console.log("No user templates imported yet — see: omnitex template add <file.zip>");
+      return 0;
+    }
+    for (const id of readdirSync(root).sort()) {
+      const profilePath = join(root, id, "template.json");
+      if (!existsSync(profilePath)) continue;
+      const p = readStoreProfile(join(root, id));
+      console.log(`${id.padEnd(24)} ${p.name}  [${p.family}, ${p.engine}, ${p.bibliography}]  files: ${p.files.length}`);
+    }
+    return 0;
+  }
+  if (sub === "remove") {
+    const id = args.target ?? args.name ?? "";
+    const dir = join(templateStoreRoot(), id);
+    if (!id || !existsSync(join(dir, "template.json"))) {
+      console.error(`template remove: unknown template "${id}"`);
+      return 2;
+    }
+    rmSync(dir, { recursive: true, force: true });
+    console.log(`Removed template "${id}".`);
+    return 0;
+  }
+  console.error(usage());
+  return 2;
+}

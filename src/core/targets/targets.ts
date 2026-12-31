@@ -48,6 +48,12 @@ export interface TargetManifest {
   natbibOptions?: string;
   /** A \\bibpunct line emitted after natbib (interact APA sample). */
   natbibBibpunct?: string;
+  /** User-template preamble lines kept verbatim (Phase 4 item 25). When set,
+   *  the static package list is skipped and dynamic packages are added only
+   *  when the sample preamble does not already load them. */
+  customPreamble?: string[];
+  /** Stored template id behind this manifest (Phase 4 item 27). */
+  templateId?: string;
 }
 
 export const TARGETS: Record<string, TargetManifest> = {

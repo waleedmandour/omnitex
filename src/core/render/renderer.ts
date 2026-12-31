@@ -198,6 +198,11 @@ function emitPreamble(out: string[], target: TargetManifest, ms: Manuscript, use
   // at worst a hard error (amssymb after acmart's newtxmath: "\Bbbk already
   // defined").
   const provides = new Set(target.providesPackages ?? []);
+  // user-template preamble kept verbatim: dynamic packages are added only if
+  // the sample does not already load them (Phase 4 item 25)
+  const samplePackages = new Set<string>((target.customPreamble ?? [])
+    .map((l) => l.match(/\\usepackage(?:\[[^\]]*\])?\{([^}]+)\}/)?.[1] ?? "")
+    .flatMap((names) => (names ? names.split(",").map((n) => n.trim()) : [])));
   const dynamic = new Set<string>();
   if (ms.figures.some((f) => !f.placeholder)) dynamic.add("graphicx");
   if (ms.body.some((b) => b.kind === "table")) {
@@ -228,7 +233,18 @@ function emitPreamble(out: string[], target: TargetManifest, ms: Manuscript, use
   }
   if (target.frontMatterMacros === "generic") dynamic.add("geometry");
   // one sorted \usepackage per package; hyperref loaded last (standard practice)
-  const all = new Set<string>([...target.packages, ...dynamic].filter((p) => !provides.has(p)));
+  // user-template preamble kept verbatim (Phase 4 item 25): dynamic packages
+  // are added only when the sample preamble does not already load them
+  if (target.customPreamble) {
+    for (const line of target.customPreamble) out.push(line);
+  }
+  const all = new Set<string>(
+    [...(target.customPreamble ? [] : target.packages), ...dynamic].filter((p) => {
+      if (provides.has(p)) return false;
+      if (target.customPreamble && samplePackages.has(p) && p !== "hyperref") return false;
+      return true;
+    }),
+  );
   const ordered = [...all].filter((p) => p !== "hyperref").sort();
   for (const pkg of ordered) {
     usedPackages.add(pkg);
