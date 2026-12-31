@@ -216,3 +216,25 @@ describe("refs.bib emission (R8.4.7)", () => {
     expect(bib).not.toContain("abstract");
   });
 });
+
+describe("mergeByIdentity keeps identity ids (Phase 1 item 3)", () => {
+  it("a richer later duplicate gets the shared identity id, not \"\"", () => {
+    const base = { ...emptyBibFields(), type: "article-journal", title: "Baseline galaxy study", year: "2020" };
+    base.authors = [{ literal: "Smith", family: "Smith", given: null, particle: null, suffix: null, sequence: "first", organization: false }];
+    const doi = "10.1234/x";
+    const thin: RefItem = {
+      id: "", key: "", family: "typed", entryType: "article", fields: { ...base, doi },
+      confidence: 0.6, origin: "rule", editedCitation: false, mergeNotes: [], uncited: false,
+    };
+    const rich: RefItem = {
+      id: "", key: "", family: "zotero", entryType: "article", fields: { ...base, doi, container: "Journal of Examples", volume: "12", pages: "45-67" },
+      confidence: 0.95, origin: "rule", editedCitation: false, mergeNotes: [], uncited: false,
+    };
+    const { items } = mergeByIdentity([thin, rich]);
+    expect(items.size).toBe(1);
+    const only = [...items.values()][0]!;
+    // the richer later record won the merge — its stored id must be the map key
+    expect(only.id).not.toBe("");
+    expect([...items.keys()][0]).toBe(only.id);
+  });
+});

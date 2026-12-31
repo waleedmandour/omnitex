@@ -69,6 +69,10 @@ export function mergeByIdentity(items: RefItem[]): IdentityMergeResult {
     const other = richer === item ? existing : item;
     const merged: RefItem = {
       ...richer,
+      // callers build items with id:"" — the merged record must carry the
+      // identity id under which it is stored (Phase 1 item 3), otherwise
+      // citations of this work can never resolve to a cite key.
+      id,
       mergeNotes: [
         ...richer.mergeNotes,
         `merged with an ${other.family} record with fewer fields; alternatives preserved in the conversion report`,
