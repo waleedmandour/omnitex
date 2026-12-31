@@ -238,3 +238,22 @@ describe("mergeByIdentity keeps identity ids (Phase 1 item 3)", () => {
     expect([...items.keys()][0]).toBe(only.id);
   });
 });
+
+describe("refs.bib escaping (Phase 2 item 9)", () => {
+  it("escapes & and % (and other TeX specials) in field values", () => {
+    const f = emptyBibFields();
+    f.type = "article-journal";
+    f.title = "Smith & Jones: 100% certainty";
+    f.container = "Journal of R&D 50% off";
+    f.year = "2020";
+    f.authors = [{ literal: "Smith, A", family: "Smith", given: "A", particle: null, suffix: null, sequence: "first", organization: false }];
+    const item: RefItem = {
+      id: "text:smith|2020|test", key: "smith2020certainty", family: "typed", entryType: "article",
+      fields: f, confidence: 0.9, origin: "rule", editedCitation: false, mergeNotes: [], uncited: false,
+    };
+    const bib = emitRefsBib([item]);
+    expect(bib).toContain("Smith \\& Jones: 100\\% certainty");
+    expect(bib).toContain("Journal of R\\&D 50\\% off");
+    expect(bib).not.toMatch(/title = \{[^}]*[^\\]&/);
+  });
+});

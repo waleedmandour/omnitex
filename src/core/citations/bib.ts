@@ -91,8 +91,30 @@ export function formatBibAuthor(a: {
   return tidy(`${von} ${last}, ${jr}, ${first}`);
 }
 
+/**
+ * Escape TeX specials in .bib field values (Phase 2 item 9): "&" and "%" at
+ * minimum — an unescaped "&" terminates BibTeX field parsing mid-value and an
+ * unescaped "%" comments out the rest of the line. The remaining specials
+ * follow the same table as the renderer's escape layer.
+ */
 function escapeBibValue(v: string): string {
-  return v.replace(/\s+/g, " ").trim();
+  const SPECIALS: Record<string, string> = {
+    "%": "\\%",
+    "&": "\\&",
+    $: "\\$",
+    "#": "\\#",
+    _: "\\_",
+    "{": "\\{",
+    "}": "\\}",
+    "^": "\\textasciicircum{}",
+    "~": "\\textasciitilde{}",
+    "\\": "\\textbackslash{}",
+  };
+  let out = "";
+  for (const ch of v.replace(/\s+/g, " ").trim()) {
+    out += SPECIALS[ch] ?? ch;
+  }
+  return out;
 }
 
 /** Emit the .bib text for a list of items, sorted by key (R8.4.7). */
@@ -110,14 +132,16 @@ function renderEntry(item: RefItem, braceTitles: boolean): string {
   const f = item.fields;
   const lines: string[] = [`@${item.entryType}{${item.key},`];
   const allowed = ENTRY_TO_FIELDS[item.entryType] ?? ENTRY_TO_FIELDS.misc!;
-  const emit = (name: string, value: string): void => {
-    lines.push(`  ${name} = {${escapeBibValue(value)}},`);
+  const emit = (name: string, value: string, wrapInBraces = false): void => {
+    const escaped = escapeBibValue(value);
+    // braces for case preservation wrap AFTER escaping, not before
+    lines.push(`  ${name} = {${wrapInBraces ? `{${escaped}}` : escaped}},`);
   };
   if (f.authors.length > 0 && allowed.includes("author")) {
     emit("author", f.authors.map(formatBibAuthor).join(" and "));
   }
   if (f.title && allowed.includes("title")) {
-    emit("title", braceTitles ? `{${f.title}}` : f.title);
+    emit("title", f.title, braceTitles);
   }
   const container = containerField(item.entryType);
   if (f.container && container && allowed.includes(container)) {
