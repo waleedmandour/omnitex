@@ -240,6 +240,15 @@ export function extractCitations(ctx: ExtractContext): ExtractionResult {
   return { occurrences, bibliographies, diagnostics, families: [...families] };
 }
 
+/** Citation-run helper for the parser (Phase 1 item 2): a w:sdt whose tag is a
+ *  Mendeley Cite citation becomes a real citation occurrence so it can be
+ *  inserted inline as a citation run. Null when the sdt is not a citation. */
+export function mendeleySdtOccurrence(sdt: XElement, paraIndex: number): ExtractedOccurrence | null {
+  const tag = sdt.child("w:sdtPr")?.child("w:tag")?.attrNs(NS.w, "val");
+  if (!tag || !tag.startsWith("MENDELEY_CITATION_v3_")) return null;
+  return mendeleyCiteOccurrence(sdt, tag, paraIndex);
+}
+
 function mendeleyCiteOccurrence(
   sdt: XElement,
   tag: string,

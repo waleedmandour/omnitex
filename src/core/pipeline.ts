@@ -14,6 +14,7 @@ import type {
   Manuscript,
   ParagraphBlock,
   RefItem,
+  Run,
 } from "./model/ir.js";
 import type {
   BodyItem
@@ -144,9 +145,23 @@ export function assembleManuscript(
     break;
   }
 
-  // ---- typed citation occurrences in plain paragraphs (R8.4.12)
+  // ---- typed citation occurrences in plain paragraphs (R8.4.12).
+  // The reference list itself is excluded: a line "[1] A. B. Smith…" must not
+  // become a citation of its own entry (the entry then counted as cited, no
+  // \nocite was emitted and bibtex silently dropped the reference).
+  const refListParaIndices = new Set<number>();
+  for (const [h, idx] of headingIndices) {
+    if (!REFERENCES_HEADING_RE.test(h.text.trim())) continue;
+    for (let i = idx + 1; i < body.length; i++) {
+      const b = body[i]!;
+      if (b.kind === "heading") break;
+      if (b.kind === "para") refListParaIndices.add(b.paraIndex);
+    }
+    break;
+  }
   const typedOccurrences: Array<{ occ: CitationOccurrence; typed: TypedCitation }> = [];
   for (const p of paras) {
+    if (refListParaIndices.has(p.paraIndex)) continue;
     const t = textOf(p);
     for (const typed of scanTypedCitations(t)) {
       typedOccurrences.push({
@@ -225,6 +240,30 @@ export function assembleManuscript(
       referenceEntries.map((e) => ({ id: bibIdentity(e.item.fields), fields: e.item.fields })),
     );
     occurrences.push({ ...occ, itemIds: linkedIds });
+  }
+
+  // ---- resolved typed citations become real citation runs in the body
+  // (Phase 1 item 2): the literal "[1]"/"(Smith, 2020)" text is replaced by a
+  // citation run the renderer turns into \citep. Unresolved ones keep the
+  // rendered text (numbers still match the kept list).
+  for (let oi = 0; oi < occurrences.length; oi++) {
+    const occ = occurrences[oi]!;
+    if (occ.family !== "typed" || occ.itemIds.length === 0) continue;
+    const p = body.find(
+      (b): b is ParagraphBlock => b.kind === "para" && b.paraIndex === occ.paraIndex,
+    );
+    if (!p) continue;
+    if (spliceCitationRun(p, occ, oi)) {
+      ledger.add({
+        kind: "rendered",
+        area: "citation",
+        reasonCode: "TYPED-CITATION-CONVERTED",
+        message: `Typed citation "${occ.renderedText}" converted to \\cite (${occ.itemIds.length} item${occ.itemIds.length === 1 ? "" : "s"}).`,
+        location: { nearestHeading: null, paraIndex: occ.paraIndex },
+        confidence: null,
+        origin: "rule",
+      });
+    }
   }
 
   // ---- remove front-matter paragraphs from the body flow: they are rendered
@@ -369,6 +408,48 @@ export function assembleManuscript(
   }
 
   return { manuscript, nearDuplicates: merged.nearDuplicates };
+}
+
+/**
+ * Replace a typed citation's rendered text inside a paragraph's runs with a
+ * citation run (Phase 1 item 2). Offsets refer to textOfRuns(p.runs); only
+ * text/link runs can carry the citation text. Returns false when the offsets
+ * do not line up (the rendered text stays, evidence is preserved).
+ */
+function spliceCitationRun(p: ParagraphBlock, occ: CitationOccurrence, occurrenceIndex: number): boolean {
+  const start = occ.offset;
+  const end = start + occ.renderedText.length;
+  if (start < 0 || end > textOfRuns(p.runs).length) return false;
+  const runs = p.runs;
+  let pos = 0;
+  let inserted = false;
+  const next: Run[] = [];
+  for (const r of runs) {
+    const len = r.kind === "text" || r.kind === "link" ? r.text.length : 1;
+    const rs = pos;
+    const re = pos + len;
+    pos = re;
+    if (re <= start || rs >= end) {
+      next.push(r);
+      continue;
+    }
+    if (r.kind !== "text" && r.kind !== "link") {
+      // the citation text would overlap a non-text run — offsets disagree,
+      // keep the source untouched rather than guessing
+      return false;
+    }
+    const before = rs < start ? r.text.slice(0, start - rs) : "";
+    const after = re > end ? r.text.slice(end - rs) : "";
+    if (before) next.push({ ...r, text: before });
+    if (rs <= start && start < re) {
+      next.push({ kind: "citation", occurrenceIndex });
+      inserted = true;
+    }
+    if (after) next.push({ ...r, text: after });
+  }
+  if (!inserted) return false;
+  p.runs = next;
+  return true;
 }
 
 function linkTypedToEntries(

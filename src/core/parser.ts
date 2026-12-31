@@ -26,7 +26,7 @@ import type {
 } from "./model/ir.js";
 import { decideHeading, makeHeading, typedNumber } from "./structure/headings.js";
 import type { ExtractedOccurrence} from "./citations/extractors.js";
-import { extractCitations, fieldOccurrence, readWordSources } from "./citations/extractors.js";
+import { fieldOccurrence, mendeleySdtOccurrence, readWordSources } from "./citations/extractors.js";
 import { ommlToLatex } from "./math/omml2latex.js";
 import { srcRectToTrim, imageFormatOf } from "./images/images.js";
 import { symCharToUnicode } from "./ooxml/sym-encoding.js";
@@ -109,6 +109,17 @@ export class DocumentParser {
       } else if (child.qname === "w:sectPr" || child.qname === "w:bookmarkStart" || child.qname === "w:bookmarkEnd") {
         continue;
       } else if (child.qname === "w:sdt") {
+        // Mendeley Cite citation sdt → a citation run (Phase 1 item 2);
+        // other sdt content (e.g. bibliographies) keeps the old path.
+        const occ = mendeleySdtOccurrence(child, 0);
+        if (occ) {
+          const paraIndex = this.nextParaIndex();
+          this.stats.paraCount++;
+          occ.paraIndex = paraIndex;
+          this.occurrences.push(occ);
+          items.push(this.makeCitationPara(paraIndex, this.occurrences.length - 1));
+          continue;
+        }
         for (const p of child.findAll("w:p")) {
           const parsed = this.parseParagraph(p, 0);
           if (parsed) items.push(parsed);
@@ -121,6 +132,26 @@ export class DocumentParser {
   /** Global pre-order paragraph index (includes table-cell paragraphs). */
   private nextParaIndex(): number {
     return ++this.paraCounter;
+  }
+
+  /** A paragraph block holding exactly one citation run (body-level sdt). */
+  private makeCitationPara(paraIndex: number, occurrenceIndex: number): ParagraphBlock {
+    return {
+      kind: "para",
+      paraIndex,
+      runs: [{ kind: "citation", occurrenceIndex }],
+      styleId: null,
+      outlineLevel: null,
+      numId: null,
+      ilvl: null,
+      alignment: null,
+      bidi: false,
+      lang: null,
+      typedNumber: null,
+      caption: null,
+      bookmarkName: null,
+      maxFontHalfPoints: null,
+    };
   }
 
   /* ------------------------------------------------------------ paragraph -- */
@@ -306,10 +337,21 @@ export class DocumentParser {
           break;
         }
         case "w:smartTag":
-        case "w:sdt":
         case "w:sdtContent":
           this.walkRunContent(c, out, paraIndex);
           break;
+        case "w:sdt": {
+          // Mendeley Cite citation sdt inline in a paragraph → citation run
+          const occ = mendeleySdtOccurrence(c, paraIndex);
+          if (occ) {
+            occ.paraIndex = paraIndex;
+            this.occurrences.push(occ);
+            out.push({ kind: "citation", occurrenceIndex: this.occurrences.length - 1, fontHalfPoints: null });
+            break;
+          }
+          this.walkRunContent(c, out, paraIndex);
+          break;
+        }
         case "w:fldSimple": {
           const instruction = c.attrNs(NS.w, "instr") ?? "";
           this.stats.fieldCount++;
@@ -956,11 +998,8 @@ export function parseDocument(pkg: OoxmlPackage, ledger: Ledger): ParserResult {
   const parser = new DocumentParser(pkg, ledger);
   const body = parser.parse();
   parser.parseNotes();
-  // SDT-based citations (Mendeley Cite) are merged from a second pass over the
-  // same package; field citations were captured inline during parsing.
-  const paragraphs = pkg.readXml(pkg.documentPath).findAll("w:p");
-  const sdtResult = extractCitationsSdtOnly(pkg, paragraphs, parser.wordSources);
-  for (const occ of sdtResult) parser.occurrences.push(occ);
+  // Mendeley Cite (w:sdt) citations are inserted inline as citation runs during
+  // parsing (Phase 1 item 2); field citations were captured inline as well.
   return {
     body,
     frontMatterCandidates: body.filter((b): b is ParagraphBlock => b.kind === "para").slice(0, 40),
@@ -973,14 +1012,4 @@ export function parseDocument(pkg: OoxmlPackage, ledger: Ledger): ParserResult {
     citationFamilies: new Set(parser.occurrences.map((o) => o.family)),
     diagnostics: parser.diagnostics,
   };
-}
-
-/** SDT-only citation pass (avoids double-counting field citations). */
-function extractCitationsSdtOnly(
-  _pkg: OoxmlPackage,
-  paragraphs: XElement[],
-  wordSources: Map<string, BibFields>,
-): ExtractedOccurrence[] {
-  const result = extractCitations({ paragraphs, fields: [], wordSources, zoteroPrefs: false });
-  return result.occurrences.filter((o) => o.family === "mendeley-cite");
 }
