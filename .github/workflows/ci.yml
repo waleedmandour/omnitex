@@ -77,7 +77,7 @@ jobs:
       - name: Convert the stress manuscript
         run: |
           node dist/cli/omnitex.js convert examples/hello-manuscript.docx --target generic-article --out build/real-generic
-          npx tsx -e "import { writeFileSync } from 'node:fs'; import { stressManuscriptBytes } from './tests/helpers/stress-docx.js'; writeFileSync('build/stress.docx', Buffer.from(stressManuscriptBytes()));"
+          npx tsx scripts/build-stress-docx.mjs build/stress.docx
       - name: Compile stress manuscript (xelatex — it contains Arabic)
         run: |
           node dist/cli/omnitex.js convert build/stress.docx --target generic-article --out build/real-stress
