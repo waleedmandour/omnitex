@@ -72,7 +72,7 @@ jobs:
       - name: Install TeX Live (pdflatex, xelatex, bibtex) + poppler
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-xetex texlive-bibtex-extra texlive-fonts-recommended texlive-lang-arabic poppler-utils
+          sudo apt-get install -y -qq texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-xetex texlive-bibtex-extra texlive-fonts-recommended texlive-lang-arabic latexmk poppler-utils
           latexmk --version
       - name: Convert the stress manuscript
         run: |
