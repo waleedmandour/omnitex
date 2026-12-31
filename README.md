@@ -3,7 +3,7 @@
 **Convert Word (.docx) manuscripts into submission-ready LaTeX for journal templates — offline, deterministically, with a full conversion ledger.**
 
 > OmniTeX is a clean-room implementation of the *GalleyTeX Desktop* build brief
-> (Part 2, §8–§9, 19 Dec 2026, by **Waleed Abumandour**). The brief describes an
+> (Part 2, §8–§9, 19 Dec 2026, by **Waleed Mandour**). The brief describes an
 > upstream JavaScript project (v0.4.0, © Li Zhou) that could not be located
 > publicly when this repository was created (see `docs/AUDIT.md` and
 > `docs/ADR/0001-clean-room.md`); the upstream's ideas — and the brief's
@@ -105,10 +105,13 @@ Exit codes: `0` success · `2` usage · `3` package error · `4` conversion erro
 | `lre` | Springer Nature — *Language Resources and Evaluation* | pdflatex | bring-your-own (sn-jnl + `sn-apa` APA 7 references) |
 | `softwarex` | Elsevier — *SoftwareX* | pdflatex | bundled (elsarticle, authoryear; `\journal{SoftwareX}` emitted) |
 
-Bring-your-own targets ship a `preview-main.tex` (same content, generic layout)
-that compiles standalone, plus lint rule L040, until you import the journal's
-class file. Every bundled target and every preview is compile-verified with
-tectonic in CI (`npm run compile-check` locally). Manifests live in
+Bring-your-own targets (sn-jnl, lre, interact) ship a `preview-main.tex`
+(same content, generic layout) that compiles standalone, plus lint rule L040,
+until you import the journal's class file — **in CI only their PREVIEW is
+compiled, not main.tex** (the class is not in the repo). Bundled targets
+(generic-article, elsarticle, acmart, softwarex) compile main.tex with
+tectonic, and a separate CI job compiles the stress manuscript with real
+pdflatex/xelatex + bibtex and compares the Word text against the PDF text. Manifests live in
 `targets/*.manifest.json`; class-specific front-matter macros (`\author[]`,
 `\affiliation[...]{organization=...}`, `\corref`/`\ead`, `\keywords`) are
 emitted per publisher's documentation. Journal-specific metadata OmniTeX cannot
@@ -147,16 +150,16 @@ marked author-action comments — never invented.
 
 ## What's deferred
 
-See [ROADMAP.md](ROADMAP.md) for the honest list: the Tauri desktop shell
-(v0.1 is headless CLI by design — the core is DOM-free and worker-ready),
-MTEF/OLE equation decoding, chart/diagram conversion, PDF figure embedding,
-verification of the untouched brief sections (§10–§15 were not part of the
-uploaded plan), and the bring-your-own template importer UI.
+See [ROADMAP.md](ROADMAP.md) for the honest list: MTEF/OLE equation decoding,
+chart/diagram conversion, PDF figure embedding, verification of the untouched
+brief sections (§10–§15 were not part of the uploaded plan), and the review
+screens for user-imported templates (the CLI + desktop import path shipped in
+v0.1).
 
 ## Development
 
 ```bash
-npm test          # 104 tests: unit + property (determinism, monotonicity, derivation)
+npm test          # unit + property suites (determinism, monotonicity, derivation)
 npm run lint      # eslint (type-aware; core is DOM-free and non-determinism-free by rule)
 npm run typecheck # strict TS for src and tests
 ```
@@ -214,7 +217,7 @@ and the bring-your-own policy for sn-jnl/interact.
 
 ## Acknowledgements
 
-- **Waleed Abumandour** — author of the GalleyTeX Desktop build brief this
+- **Waleed Mandour** — author of the GalleyTeX Desktop build brief this
   project implements.
 - The described upstream project (© Li Zhou) — credited for the original
   ideas; not present in this codebase.

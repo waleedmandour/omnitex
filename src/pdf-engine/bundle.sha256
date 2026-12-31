@@ -3,5 +3,13 @@
 # every file the engine fetched while compile-validating all 7 journal targets
 # (hello + stress manuscripts), plus same-family closure (fonts, encodings,
 # hyphenation). 6192 entries incl. SHA256SUM; ~60 MB.
-# Rebuild: scripts/build_curated_bundle.py (see repo docs).
+#
+# KNOWN STALENESS (Phase 5 item 30): this generation predates the 2026 class
+# updates (elsarticle 3.5, acmart 2.22, sn-jnl template v3). Rebuild the bundle
+# from a fresh compile-verification cache before releasing against the updated
+# classes — scripts/build_curated_bundle.py verifies that the rebuild carries
+# cmr10 (the placeholder document breaks without it), Amiri + fontspec/bidi
+# (Arabic switches projects to XeLaTeX; a bundle without Amiri silently drops
+# Arabic glyphs with only warnings), and the classes/styles OmniTeX emits.
+# Rebuild: python3 scripts/build_curated_bundle.py --cache-dir <dir> --out bundle.tar
 fe313fd17bdd90259a14d9c3b5d8dcb2f5de86328c4533cf6199c3c1ec37a40b  omnitex-tectonic-bundle.zip

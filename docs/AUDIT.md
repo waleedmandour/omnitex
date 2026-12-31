@@ -161,7 +161,7 @@ R8.11.3 "no new fields" and R8.11.4 "canonical order" hold by construction.
 
 ## 4. Verification performed
 
-- 104 tests across 8 suites (unit + property), all green:
+- Unit + property suites (see `npm test` for the live count), all green:
   parser caps, zip reader/writer, field parser, citation extractors, identity,
   cite keys, bib emission, math conversions, names/countries/headings,
   reference parsers, typed citations, images, tables, escaping, preflight

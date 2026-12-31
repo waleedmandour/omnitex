@@ -36,7 +36,7 @@ requirements where possible.
   confidence scoring improvements.
 - Footnote placement polish (table footnotes via `threeparttable`).
 
-## v0.3 — desktop shell (Phase 1 continuation)
+## Shipped in v0.1 — desktop shell (was planned as v0.3)
 
 - **Shipped in v0.1.0**: the Tauri v2 shell (Open → Review → Export),
   the built-in offline PDF preview (bundled tectonic + curated TeX

@@ -104,7 +104,9 @@ describe("Arabic engine switch (Phase 2 item 13)", () => {
     expect(render.engineOverride).toBe("xelatex");
     expect(render.mainTex).toContain("\\usepackage{fontspec}");
     expect(render.mainTex).toContain("\\setmainfont{Amiri-Regular.ttf}");
-    expect(render.mainTex).toContain("\\usepackage{bidi}");
+    // bidi loads only for RTL-MARKED paragraphs — plain Arabic text renders
+    // with Amiri alone (bidi redefines tabular and breaks tables)
+    expect(render.mainTex).not.toContain("\\usepackage{bidi}");
   });
 
   it("Latin-only documents keep the target engine", () => {

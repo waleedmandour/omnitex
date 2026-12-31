@@ -58,7 +58,50 @@ jobs:
             console.log("deterministic: OK");
           '
 
-  compile-check:
+  compile-real-engines:
+    name: Compile with real pdflatex/xelatex + Word↔PDF text check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Install TeX Live (pdflatex, xelatex, bibtex) + poppler
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-xetex texlive-bibtex-extra texlive-fonts-recommended texlive-lang-arabic poppler-utils
+          latexmk --version
+      - name: Convert the stress manuscript
+        run: |
+          node dist/cli/omnitex.js convert examples/hello-manuscript.docx --target generic-article --out build/real-generic
+          npx tsx -e "import { writeFileSync } from 'node:fs'; import { stressManuscriptBytes } from './tests/helpers/stress-docx.js'; writeFileSync('build/stress.docx', Buffer.from(stressManuscriptBytes()));"
+      - name: Compile stress manuscript (xelatex — it contains Arabic)
+        run: |
+          node dist/cli/omnitex.js convert build/stress.docx --target generic-article --out build/real-stress
+          cd build/real-stress/project && latexmk -C >/dev/null && latexmk -r latexmkrc main.tex
+          test -f main.pdf
+      - name: Compile plain pdflatex target (bibtex cycle)
+        run: |
+          cd build/real-generic/project && latexmk -C >/dev/null && latexmk -r latexmkrc main.tex
+          test -f main.pdf
+      - name: Compare Word text with PDF text (word overlap)
+        run: |
+          pdftotext build/real-stress/project/main.pdf build/stress-pdf.txt
+          python3 - <<'PY'
+          import re
+          pdf = set(re.findall(r"[a-zA-Z]{3,}", open("build/stress-pdf.txt", encoding="utf-8").read().lower()))
+          tex = set(re.findall(r"[a-zA-Z]{3,}", open("build/real-stress/project/main.tex", encoding="utf-8").read().lower()))
+          body = {w for w in tex if w not in {"begin","end","document","usepackage","textwidth","documentclass","generated","omnitex","regenerate","blindly"}}
+          missing = {w for w in body if w not in pdf}
+          ratio = 1 - len(missing) / max(1, len(body))
+          print(f"word overlap: {ratio:.3f} ({len(missing)} of {len(body)} words missing from the PDF)")
+          assert ratio > 0.85, f"PDF text lost too much of the Word text (overlap {ratio:.3f})"
+          PY
+
+compile-check:
     name: Compile generated LaTeX (tectonic)
     runs-on: ubuntu-latest
     steps:
