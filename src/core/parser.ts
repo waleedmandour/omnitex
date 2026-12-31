@@ -694,7 +694,10 @@ export class DocumentParser {
   ): void {
     const figureId = `fig-${++this.figureCounter}`;
     const fmt = imageFormatOf(spec.ext, spec.bytes ?? undefined);
-    const unsupported = fmt === "emf" || fmt === "wmf" || fmt === "svg" || fmt === "unknown";
+    // gif/tiff: LaTeX engines cannot include them directly (pdflatex fails on
+    // .gif) — placeholder + preserved originals (Phase 2 item 11)
+    const unsupported =
+      fmt === "emf" || fmt === "wmf" || fmt === "svg" || fmt === "gif" || fmt === "tiff" || fmt === "unknown";
     const fig: FigureInfo = {
       figureId,
       captionText: null,

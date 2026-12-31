@@ -1,6 +1,6 @@
 /**
  * OMML → LaTeX converter (R8.5.1). Walks the m:* tree of one m:oMath and
- * emits LaTeX. Unknown constructs degrade to a visible ⟦FORMULA⟧ placeholder
+ * emits LaTeX. Unknown constructs degrade to a visible [[FORMULA]] placeholder
  * (never invented math, R8.5.4) with a diagnostic. Fonts used: amsmath,
  * amssymb, amsfonts, bm — declared by every target preamble.
  */
@@ -19,7 +19,7 @@ export interface MathConversionResult {
   diagnostics: string[];
 }
 
-export const FORMULA_PLACEHOLDER = "\\text{⟦FORMULA⟧}";
+export const FORMULA_PLACEHOLDER = "\\text{[[FORMULA]]}";
 
 export class MathConversionError extends Error {}
 

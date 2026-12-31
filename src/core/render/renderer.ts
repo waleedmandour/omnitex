@@ -454,7 +454,7 @@ function emitFigureBlock(
 ): void {
   for (const run of p.runs) {
     if (run.kind === "math" && run.placeholder) {
-      out.push(`\\fbox{\\parbox{0.9\\linewidth}{\\centering ⟦FORMULA — original equation object preserved in originals/⟧}}`);
+      out.push(`\\fbox{\\parbox{0.9\\linewidth}{\\centering [[FORMULA — original equation object preserved in originals/]]}}`);
       out.push("");
       continue;
     }
@@ -464,7 +464,7 @@ function emitFigureBlock(
     const ext = ctx.figureExt(fig.figureId);
     if (fig.placeholder) {
       out.push("\\begin{figure}[htbp]");
-      out.push("  \\fbox{\\parbox{0.8\\linewidth}{\\centering \\vspace{2em} ⟦FIGURE PLACEHOLDER⟧ \\vspace{2em} \\\\ \\small " + escapeTex(fig.alt ?? fig.placeholderReason ?? "figure could not be converted") + "}}");
+      out.push("  \\fbox{\\parbox{0.8\\linewidth}{\\centering \\vspace{2em} [[FIGURE PLACEHOLDER]] \\vspace{2em} \\\\ \\small " + escapeTex(fig.alt ?? fig.placeholderReason ?? "figure could not be converted") + "}}");
       if (fig.outputName) out.push(`  \\caption{}\\label{fig:${fig.outputName}}`);
       out.push("\\end{figure}");
       out.push("");
