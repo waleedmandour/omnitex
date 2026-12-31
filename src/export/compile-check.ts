@@ -247,6 +247,26 @@ const ENGINES: Array<{ name: string; args: (entry: string) => string[] }> = [
   { name: "pdflatex", args: (entry) => ["-interaction=nonstopmode", "-no-shell-escape", entry] },
 ];
 
+/** True when the entry uses \\bibliography — plain pdflatex then needs a
+ *  bibtex + two re-run cycle or the references stay empty (Phase 5 item 31:
+ *  the old fallback ran pdflatex once, without bibtex). */
+export function needsBibtexCycle(entryText: string): boolean {
+  return /\\bibliography\s*\{|\\nobibliography\s*\{/.test(entryText);
+}
+
+/** The pdflatex command sequence for one compile: pass → bibtex → pass ×2. */
+export function pdflatexSequence(entryText: string, entry: string): Array<{ cmd: string; args: string[] }> {
+  const base = ["-interaction=nonstopmode", "-no-shell-escape", entry];
+  if (!needsBibtexCycle(entryText)) return [{ cmd: "pdflatex", args: base }];
+  const aux = entry.replace(/\.tex$/, ".aux");
+  return [
+    { cmd: "pdflatex", args: base },
+    { cmd: "bibtex", args: [aux] },
+    { cmd: "pdflatex", args: base },
+    { cmd: "pdflatex", args: base },
+  ];
+}
+
 export function detectEngine(): string | null {
   for (const e of ENGINES) {
     if (engineOnPath(e.name)) return e.name;
@@ -263,16 +283,31 @@ export async function compileCheck(dir: string, entry = "main.tex"): Promise<Com
     return { ran: false, engine: null, ok: false, logTail: "no LaTeX engine found on PATH (tectonic / latexmk / pdflatex)", pdfBytes: null };
   }
   const spec = ENGINES.find((e) => e.name === engine)!;
-  const args = spec.args(entry);
+  const entryText = (() => {
+    try {
+      return readFileSync(join(dir, entry), "utf-8");
+    } catch {
+      return "";
+    }
+  })();
+  // latexmk runs bibtex itself; plain pdflatex needs the explicit cycle
+  const commands =
+    engine === "pdflatex"
+      ? pdflatexSequence(entryText, entry)
+      : [{ cmd: engine, args: spec.args(entry) }];
   try {
-    const proc = spawn(engine, args, { stdio: ["ignore", "pipe", "pipe"], timeout: 120_000, cwd: dir });
     let log = "";
-    proc.stdout?.on("data", (d: Buffer) => (log += d.toString()));
-    proc.stderr?.on("data", (d: Buffer) => (log += d.toString()));
-    const code = await new Promise<number | null>((resolve) => {
-      proc.on("error", () => resolve(-1));
-      proc.on("close", (c) => resolve(c));
-    });
+    let code: number | null = 0;
+    for (const step of commands) {
+      const proc = spawn(step.cmd, step.args, { stdio: ["ignore", "pipe", "pipe"], timeout: 120_000, cwd: dir });
+      proc.stdout?.on("data", (d: Buffer) => (log += d.toString()));
+      proc.stderr?.on("data", (d: Buffer) => (log += d.toString()));
+      code = await new Promise<number | null>((resolve) => {
+        proc.on("error", () => resolve(-1));
+        proc.on("close", (c) => resolve(c));
+      });
+      if (code !== 0) break;
+    }
     const pdf = listPdf(dir);
     const ok = code === 0 && pdf !== null;
     return {
