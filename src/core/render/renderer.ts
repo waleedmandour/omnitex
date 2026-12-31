@@ -411,7 +411,11 @@ function emitParagraph(
 }
 
 function stripTypedNumber(s: string): string {
-  return s.replace(/^\s*(?:\d{1,2}(?:\.\d{1,2}){0,3}|[IVXLCDM]{1,7}|[A-Z])[.)、]\s+/u, "");
+  // Single letters followed by a period are author initials ("A. Smith"),
+  // not list numbering — only letter markers closed with a parenthesis
+  // ("B) …") or multi-character Roman numerals ("IV.") count as numbering
+  // (Phase 1 item 4). Decimal numbering keeps both forms.
+  return s.replace(/^\s*(?:\d{1,2}(?:\.\d{1,2}){0,3}[.)、]|[A-Z][)、]|[IVXLCDM]{2,7}[.)、])\s+/u, "");
 }
 
 function emitList(out: string[], group: ParagraphBlock[], ctx: RenderContext, ms: Manuscript): void {
