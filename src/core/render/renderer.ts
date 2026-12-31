@@ -511,11 +511,33 @@ function emitTable(
   );
   for (const w of rendered.warnings) warnings.push(w);
   for (const pkg of rendered.usedPackages) usedPackages.add(pkg);
-  out.push("\\begin{table}[htbp]");
-  out.push("  \\centering");
   const capText = table.captionText ?? (capPara ? stripCaptionPrefix(textOfRunsLocal(capPara)) : null);
+  const label = `tab:table-${String(table.tableIndex).padStart(3, "0")}`;
+  if (rendered.isLong) {
+    // Phase 1 item 6: xltabular is a longtable — it cannot live inside a
+    // \\begin{table} float (the float is one page tall, so a 70-row table was
+    // cut off). The caption goes inside as the longtable head row.
+    const capLine = capText
+      ? `\\caption{${textToTex(stripCaptionPrefix(capText), target.engine)}}\\label{${label}}\\\\`
+      : null;
+    const body = capLine
+      ? rendered.latex.replace(/\\toprule/, `${capLine}\n\\toprule`)
+      : rendered.latex;
+    out.push(
+      body
+        .split("\n")
+        .map((l) => "  " + l)
+        .join("\n"),
+    );
+    out.push("");
+    return;
+  }
+  // two-column classes float across the full page width with table*
+  const float = target.twoColumn ? "table*" : "table";
+  out.push(`\\begin{${float}}[htbp]`);
+  out.push("  \\centering");
   if (capText) {
-    out.push(`  \\caption{${textToTex(stripCaptionPrefix(capText), target.engine)}}\\label{tab:table-${String(table.tableIndex).padStart(3, "0")}}`);
+    out.push(`  \\caption{${textToTex(stripCaptionPrefix(capText), target.engine)}}\\label{${label}}`);
   }
   out.push(
     rendered.latex
@@ -523,7 +545,7 @@ function emitTable(
       .map((l) => "  " + l)
       .join("\n"),
   );
-  out.push("\\end{table}");
+  out.push(`\\end{${float}}`);
   out.push("");
 }
 

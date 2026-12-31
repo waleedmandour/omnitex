@@ -197,6 +197,9 @@ describe("generic-article target (unchanged baseline)", () => {
   it("still loads amssymb and xltabular itself", () => {
     const { render } = renderFor(sample.manuscript, "generic-article", sample.ledger);
     expect(render.mainTex).toMatch(/\\usepackage\{amssymb\}/);
-    expect(render.mainTex).toContain("\\begin{xltabular}");
+    // xltabular stays in the preamble for every table; the environment is
+    // tabular unless the table is actually long (Phase 1 item 6)
+    expect(render.mainTex).toMatch(/\\usepackage\{xltabular\}/);
+    expect(render.mainTex).toContain("\\begin{tabular}");
   });
 });

@@ -51,11 +51,10 @@ export function renderTable(
   // resolve vertical merges across rows
   const grid = buildGrid(table, nCols, renderCellParas, warnings);
 
-  const isLong =
-    opts.allowLongtable !== false &&
-    (table.rows.length > opts.longTableRowsThreshold ||
-      table.rows.some((r) => r.header) ||
-      grid.some((row) => row.some((c) => c?.repeatHeader)));
+  // Phase 1 item 6: a marked header row alone does NOT make a table long —
+  // only row count past the threshold does. (Header repetition across pages
+  // only matters when the table actually spans pages.)
+  const isLong = opts.allowLongtable !== false && table.rows.length > opts.longTableRowsThreshold;
 
   const colSpec = columnSpec(table, nCols, opts);
 
@@ -202,11 +201,15 @@ function columnSpec(table: TableBlock, nCols: number, opts: TableRenderOptions):
   }
   if (!anyWidth) return "l".repeat(nCols);
   const total = widths.reduce((a, b) => a + b, 0);
+  // Phase 1 item 6: each p-column shrinks by 2\tabcolsep — the tabular adds
+  // that padding around every column, so plain p{frac\textwidth} fractions
+  // overflow \textwidth by 2·nCols·\tabcolsep (an Overfull \hbox on every
+  // page; worse inside two-column layouts).
   const spec = widths
     .map((w) => {
       if (w <= 0) return "l";
       const frac = Math.round((w / total) * 1000) / 1000;
-      return `p{${frac}\\textwidth}`;
+      return `p{\\dimexpr ${frac}\\textwidth-2\\tabcolsep\\relax}`;
     })
     .join("");
   void opts;
