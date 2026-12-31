@@ -5,7 +5,7 @@
 const { invoke } = window.__TAURI__.core;
 const { open } = window.__TAURI__.dialog;
 
-/* ---------- user templates (Phase 4 item 28) ---------- */
+/* ---------- user templates (Phase 4 items 24/28) ---------- */
 async function addTemplate() {
   const path = await open({
     multiple: false,
@@ -13,9 +13,26 @@ async function addTemplate() {
   });
   if (!path) return;
   try {
-    const raw = await invoke("run_template_cli", { args: ["template", "add", String(path)] });
-    const text = typeof raw === "string" ? raw : JSON.stringify(raw);
-    $("template-status").textContent = String(text).split("\n")[0] ?? "Imported.";
+    const report = await invoke("run_template_cli", { args: ["template", "add", String(path), "--json"] });
+    // run_cli slices the OMNITEX_JSON markers — render the review screen
+    const status = $("template-status");
+    const flagged = (report.profile?.mappings ?? []).filter((m) => m.status === "flagged");
+    const rejected = report.profile?.rejected ?? [];
+    const trial = report.trialCompile;
+    const trialText = trial?.ran
+      ? trial.ok
+        ? "trial compile OK"
+        : trial.missingPackages?.length
+          ? `missing packages: ${trial.missingPackages.join(", ")}`
+          : "sample did not compile (missing figures?) — conversion still works"
+      : "trial compile skipped (no TeX engine)";
+    status.innerHTML =
+      `Imported <strong>${esc(report.profile?.name ?? report.id)}</strong> (id <code>${esc(report.id)}</code>) — ` +
+      `${esc(report.profile?.documentclass ?? "")}, ${esc(report.profile?.engine ?? "")}, ${esc(report.profile?.bibliography ?? "")}. ` +
+      `${report.profile?.files?.length ?? 0} files kept, ${rejected.length} rejected. ${esc(trialText)}` +
+      (flagged.length
+        ? `<br><span class="warn">Unmapped slots — complete them yourself: ${flagged.map((m) => esc(m.slot)).join(", ")}</span>`
+        : "<br>All slots mapped.");
   } catch (err) {
     $("template-status").textContent = String(err).split("\n")[0];
   }

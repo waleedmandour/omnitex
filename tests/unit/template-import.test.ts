@@ -216,7 +216,10 @@ describe("template export (Phase 4 item 27)", () => {
       templateFiles: files.map((f) => ({ name: f.name, sha256: f.sha256, bytes: f.bytes })),
     });
     const names = projectFiles.map((f) => f.name);
-    expect(names).toContain("template/myjournal.cls");
+    // .cls lands at the project ROOT (LaTeX does not search project subdirs —
+    // the export must compile with the imported class present); support files
+    // go under template/
+    expect(names).toContain("myjournal.cls");
     expect(names).toContain("template/sample.tex");
     const lock = projectFiles.find((f) => f.name === "omnitex.lock.json")!;
     const lockJson = JSON.parse(new TextDecoder().decode(lock.data)) as { template?: { files?: Array<{ name: string; sha256: string }> } };

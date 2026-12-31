@@ -39,6 +39,7 @@ interface CliArgs {
   json?: boolean;
   template?: string | undefined;
   name?: string | undefined;
+  sample?: string | undefined;
 }
 
 function parseArgs(argv: string[]): CliArgs | null {
@@ -80,6 +81,9 @@ function parseArgs(argv: string[]): CliArgs | null {
       case "--name":
         args.name = rest[++i];
         break;
+      case "--sample":
+        args.sample = rest[++i];
+        break;
       default:
         if (a.startsWith("--")) return null;
         if (!args.file) args.file = a;
@@ -99,7 +103,7 @@ function usage(): string {
     "  omnitex convert <file.docx> --target <id> [--out DIR] [--zip] [--compile-check] [--pdf]\n" +
     "                                [--tectonic PATH] [--bundle FILE] [--lock FILE] [--json]\n" +
     "                                [--template <id>]",
-    "  omnitex template add <file.zip|.cls> [--sample file.tex] [--name <label>]",
+    "  omnitex template add <file.zip|.cls> [--sample file.tex] [--name <label>] [--json]",
     "  omnitex template list",
     "  omnitex template remove <id>",
     "  omnitex preflight <file.docx> [--json]",
@@ -452,15 +456,16 @@ async function templateCommand(args: CliArgs): Promise<number> {
       return 2;
     }
     // the positional after "add" lands in args.target (next --flag-free slot)
-    if (!src || !existsSync(src)) {
-      console.error("template add: missing <file.zip | file.cls> — see: omnitex template add --help");
-      return 2;
-    }
     const bytes = readFileSync(src);
     // assemble a zip from bare .cls/.sty/.bst inputs; a sample .tex travels along
     let zipBytes: Uint8Array = bytes;
     if (!src.toLowerCase().endsWith(".zip")) {
       const inputs = [{ name: baseName(src), data: bytes }];
+      // --sample carries the publisher's sample .tex (Phase 4 items 21/25:
+      // detection and the kept preamble come from it)
+      if (args.sample && existsSync(resolve(args.sample))) {
+        inputs.push({ name: baseName(args.sample), data: readFileSync(resolve(args.sample)) });
+      }
       zipBytes = buildTemplateZip(inputs);
     }
     let result;
@@ -477,6 +482,35 @@ async function templateCommand(args: CliArgs): Promise<number> {
     for (const f of files) {
       writeFileSync(join(dir, "files", baseName(f.name)), f.bytes);
     }
+    // trial compile (Phase 4 item 26) when the sample has a document body —
+    // run before any output so both the human text and the JSON carry it
+    const sample = files.find((f) => f.role === "sample");
+    let trialSummary: { ran: boolean; ok: boolean; missingPackages: string[] } | null = null;
+    if (sample && /\\begin\{document\}/.test(new TextDecoder().decode(sample.bytes))) {
+      const trialDir = mkdtempSync(join(tmpdir(), "omnitex-trial-"));
+      try {
+        for (const f of files) {
+          copyFileSync(join(dir, "files", baseName(f.name)), join(trialDir, baseName(f.name)));
+        }
+        const res = await compileCheck(trialDir, baseName(sample.name));
+        trialSummary = { ran: res.ran, ok: res.ok, missingPackages: missingPackagesFromLog(res.logTail) };
+      } finally {
+        rmSync(trialDir, { recursive: true, force: true });
+      }
+    }
+    if (args.json) {
+      // machine-readable profile for the desktop review screen (Phase 4 item 24)
+      console.log("OMNITEX_JSON_BEGIN");
+      console.log(JSON.stringify({
+        command: "template-add",
+        id: profile.id,
+        storeDir: dir,
+        profile,
+        trialCompile: trialSummary,
+      }));
+      console.log("OMNITEX_JSON_END");
+      return 0;
+    }
     console.log(`Imported template "${profile.name}" (id: ${profile.id}, family: ${profile.family})`);
     console.log(`  class:    ${profile.documentclass}`);
     console.log(`  engine:   ${profile.engine}`);
@@ -486,31 +520,18 @@ async function templateCommand(args: CliArgs): Promise<number> {
     for (const m of profile.mappings) {
       console.log(`  ${m.status === "mapped" ? "mapped  " : "FLAGGED "} ${m.slot.padEnd(12)} ← ${m.source}`);
     }
-    // trial compile (Phase 4 item 26) when the sample has a document body
-    const sample = files.find((f) => f.role === "sample");
-    if (sample && /\\begin\{document\}/.test(new TextDecoder().decode(sample.bytes))) {
-      const trialDir = mkdtempSync(join(tmpdir(), "omnitex-trial-"));
-      try {
-        for (const f of files) {
-          copyFileSync(join(dir, "files", baseName(f.name)), join(trialDir, baseName(f.name)));
-        }
-        const res = await compileCheck(trialDir, baseName(sample.name));
-        if (res.ran) {
-          const missing = missingPackagesFromLog(res.logTail);
-          if (res.ok) {
-            console.log("  trial compile: OK — the sample compiles with your TeX installation.");
-          } else if (missing.length > 0) {
-            console.log("  trial compile: the sample needs LaTeX packages you do not have yet:");
-            for (const p of missing) console.log(`    - ${p} (install with your TeX distribution, e.g. tlmgr install ${p.replace(/\.sty$/, "")})`);
-          } else {
-            console.log("  trial compile: the sample itself did not compile (missing figures or data it references) — conversion still works.");
-          }
-        } else {
-          console.log("  trial compile: skipped — no TeX engine found; install one to preview.");
-        }
-      } finally {
-        rmSync(trialDir, { recursive: true, force: true });
+    if (trialSummary?.ran) {
+      const missing = trialSummary.missingPackages;
+      if (trialSummary.ok) {
+        console.log("  trial compile: OK — the sample compiles with your TeX installation.");
+      } else if (missing.length > 0) {
+        console.log("  trial compile: the sample needs LaTeX packages you do not have yet:");
+        for (const p of missing) console.log(`    - ${p} (install with your TeX distribution, e.g. tlmgr install ${p.replace(/\.sty$/, "")})`);
+      } else {
+        console.log("  trial compile: the sample itself did not compile (missing figures or data it references) — conversion still works.");
       }
+    } else if (trialSummary) {
+      console.log("  trial compile: skipped — no TeX engine found; install one to preview.");
     }
     return 0;
   }

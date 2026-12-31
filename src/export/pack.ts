@@ -160,12 +160,15 @@ export function buildProject(input: ProjectInput): ProjectResult {
     }
   }
 
-  // ---- user template files (Phase 4 item 27): copied verbatim under
-  // template/, hashes recorded in the lock file
+  // ---- user template files (Phase 4 item 27): hashes recorded in the lock
+  // file. .cls/.bst land in the project ROOT (LaTeX does not search project
+  // subdirs — the export must compile with the imported class present);
+  // everything else (samples, docs, support files) goes under template/.
   if (input.templateFiles) {
     for (const f of input.templateFiles) {
       const base = f.name.split("/").pop() ?? f.name;
-      files.push({ name: `template/${base}`, data: f.bytes });
+      const atRoot = /\.(cls|bst)$/i.test(base);
+      files.push({ name: atRoot ? base : `template/${base}`, data: f.bytes });
     }
   }
 
