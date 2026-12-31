@@ -156,7 +156,9 @@ export function renderManuscript(
         });
       }
     }
-    if (target.bstFile && target.bibliography !== "inline-text") {
+    // sn-jnl (template v3) sets \\bibliographystyle from the class option —
+    // emitting a second one is an error (Phase 3 item 18)
+    if (target.bstFile && target.bibliography !== "inline-text" && !target.classSetsBibliographystyle) {
       out.push(`\\bibliographystyle{${target.bstFile}}`);
     }
     out.push("\\bibliography{refs}");
@@ -235,11 +237,18 @@ function emitPreamble(out: string[], target: TargetManifest, ms: Manuscript, use
       // numeric \\citep rendering needs the option (Phase 2 item 13); plainnat
       // defaults to author–year otherwise
       out.push("\\usepackage[numbers]{natbib}");
+    } else if (pkg === "natbib" && target.natbibOptions) {
+      // interact's official APA sample loads [longnamesfirst,sort]{natbib}
+      // (Phase 3 item 19: the class does not load natbib itself)
+      out.push(`\\usepackage[${target.natbibOptions}]{natbib}`);
     } else out.push(`\\usepackage{${pkg}}`);
   }
   if (all.has("hyperref")) {
     usedPackages.add("hyperref");
     out.push("\\usepackage{hyperref}");
+  }
+  if (target.natbibBibpunct) {
+    out.push(target.natbibBibpunct);
   }
   if (arabic) {
     // Arabic-capable main font + bidi support; bidi loads after every other
@@ -313,7 +322,13 @@ function emitFrontMatter(out: string[], ms: Manuscript, target: TargetManifest, 
       out.push(wrapLatex(esc(fm.abstract.replace(/\n/g, " "))));
       out.push("\\end{abstract}");
     }
-    if (fm.keywords.length > 0) out.push(`\\PACS{${fm.keywords.map(esc).join("; ")}}`);
+    // Phase 3 item 19: interact.cls defines a keywords ENVIRONMENT — \PACS
+    // (and \keywords{}) are undefined control sequences
+    if (fm.keywords.length > 0) {
+      out.push("\\begin{keywords}");
+      out.push(`  ${fm.keywords.map(esc).join("; ")}`);
+      out.push("\\end{keywords}");
+    }
     out.push("\\maketitle");
     return;
   }
@@ -353,26 +368,41 @@ function emitAuthorsFor(out: string[], ms: Manuscript, style: FrontMatterStyle, 
       // is rejected by the bundled class. When no country was recovered the
       // whole block is omitted (a bare \author compiles); the literal stays
       // as a comment so the information is not lost silently.
-      const aff = affs.length > 0 ? fm.affiliations[affs[0]!] : undefined;
-      if (aff?.country) {
+      // Phase 3 item 15: keep EVERY linked affiliation (multiple \affiliation
+      // blocks per author are allowed); each carries institution+city+country
+      // (\\country missing is a hard class error — verified against v2.22).
+      const linked = affs.filter((n) => Number.isInteger(n)).map((n) => fm.affiliations[n]!);
+      for (const aff of linked) {
+        if (!aff?.country && !aff?.organization) continue;
+        if (!aff.country) {
+          out.push(`% affiliation (acmart requires a country; add one): ${esc(aff.literal)}`);
+          continue;
+        }
         const inner = [`\\institution{${esc(aff.organization || aff.literal)}}`];
         if (aff.city) inner.push(`\\city{${esc(aff.city)}}`);
         if (aff.state) inner.push(`\\state{${esc(aff.state)}}`);
         inner.push(`\\country{${esc(aff.country)}}`);
         out.push(`\\affiliation{${inner.join("")}}`);
-      } else if (aff) {
-        out.push(`% affiliation (acmart requires a country; add one): ${esc(aff.literal)}`);
       }
       if (a.email) out.push(`\\email{${esc(a.email)}}`);
     } else if (style === "elsarticle") {
+      // Phase 3 item 16: \ead must follow ITS OWN \author (a trailing \ead
+      // block binds every email to the last author), and the corresponding
+      // author gets \corref per the elsarticle sample.
       out.push(`\\author[${suffix || "1"}]{${esc(name)}}`);
+      if (a.corresponding) out.push(`\\corref{cor${ai + 1}}`);
+      if (a.email) out.push(`\\ead{${esc(a.email)}}`);
     } else if (style === "sn-jnl") {
-      out.push(`\\author*[${suffix || "1"}]{${esc(name)}}`);
+      // Phase 3 item 18: sn-jnl macros are \fnm/\sur/\email; only the
+      // corresponding author is starred (\\author*, per template v3)
+      const star = a.corresponding ? "*" : "";
+      out.push(`\\author${star}[${suffix || "1"}]{\\fnm{${esc(a.given ?? "")}}\\sur{${esc(a.family ?? name)}}}`);
+      if (a.email) out.push(`\\email{${esc(a.email)}}`);
     } else {
       out.push(`\\author{${esc(name)}}`);
     }
   });
-  if (style === "elsarticle" || style === "sn-jnl") {
+  if (style === "elsarticle") {
     fm.affiliations.forEach((aff, idx) => {
       const n = idx + 1;
       const parts = [
@@ -384,17 +414,33 @@ function emitAuthorsFor(out: string[], ms: Manuscript, style: FrontMatterStyle, 
         aff.country ? `country={${esc(aff.country)}}` : null,
       ].filter(Boolean);
       const body = parts.length > 0 ? parts.join(",") : `organization={${esc(aff.literal)}}`;
-      if (style === "elsarticle") {
-        out.push(`\\affiliation[${n}]{${body}}`);
-      } else {
-        out.push(`\\affil*[${n}]{${esc(aff.literal)}}`);
-      }
+      out.push(`\\affiliation[${n}]{${body}}`);
     });
-    if (style === "elsarticle") {
-      for (const a of fm.authors) {
-        if (a.email) out.push(`\\ead{${esc(a.email)}}`);
+    for (const a of fm.authors) {
+      if (a.corresponding) {
+        const ai = fm.authors.indexOf(a);
+        out.push(`\\cortext[cor${ai + 1}]{Corresponding author}`);
       }
     }
+  } else if (style === "sn-jnl") {
+    // Phase 3 item 18 (template v3): \affil[n]{\orgname{}, \orgaddress{\city{},
+    // \postcode{}, \country{}}} — \orgaddress takes ONE argument with nested
+    // macros, not key=value pairs.
+    fm.affiliations.forEach((aff, idx) => {
+      const n = idx + 1;
+      const addr = [
+        aff.city ? `\\city{${esc(aff.city)}}` : null,
+        aff.postcode ? `\\postcode{${esc(aff.postcode)}}` : null,
+        aff.state ? `\\state{${esc(aff.state)}}` : null,
+        aff.country ? `\\country{${esc(aff.country)}}` : null,
+      ].filter(Boolean);
+      const parts = [
+        aff.organization ? `\\orgname{${esc(aff.organization)}}` : null,
+        addr.length > 0 ? `\\orgaddress{${addr.join(", ")}}` : null,
+      ].filter(Boolean);
+      const body = parts.length > 0 ? parts.join(", ") : `\\orgname{${esc(aff.literal)}}`;
+      out.push(`\\affil[${n}]{${body}}`);
+    });
   }
 }
 

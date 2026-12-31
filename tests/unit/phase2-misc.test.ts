@@ -84,10 +84,10 @@ describe("natbib options (Phase 2 item 13)", () => {
     expect(render.mainTex).toContain("\\usepackage[numbers]{natbib}");
   });
 
-  it("authoryear targets keep plain natbib", () => {
+  it("authoryear targets load natbib without [numbers]", () => {
     const docx = buildDocx({ paras: [{ text: "Study", style: "Title" }] });
-    const { render } = pipeline(docx, "softwarex");
-    expect(render.mainTex).toMatch(/\\usepackage\{natbib\}/);
+    const { render } = pipeline(docx, "interact");
+    expect(render.mainTex).toContain("\\usepackage[longnamesfirst,sort]{natbib}");
     expect(render.mainTex).not.toContain("[numbers]{natbib}");
   });
 });
