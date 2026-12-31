@@ -347,38 +347,81 @@ export function applyCorrespondenceEvidence(
   lines: Array<{ text: string; paraIndex: number }>,
 ): { correspondingEmail: string | null; equalAuthors: number[] } {
   let correspondingEmail: string | null = null;
+  let correspondingIdx: number | null = null;
   const equalAuthors: number[] = [];
   for (const line of lines) {
     const cm = line.text.match(CORRESPONDING_RE);
     if (cm && !correspondingEmail) {
       const email = line.text.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/);
       if (email) correspondingEmail = email[0].toLowerCase();
-      const namePart = line.text.replace(CORRESPONDING_RE, "").trim();
-      if (!email && namePart) {
+      const namePart = line.text
+        .replace(CORRESPONDING_RE, "")
+        .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/, "")
+        .replace(/[,;()\s]+$/, "")
+        .trim();
+      if (namePart) {
         const p = parsePerson(namePart, 0.5);
         const idx = frontMatter.authors.findIndex(
           (a) => a.family && p.family && a.family.toLowerCase() === p.family.toLowerCase(),
         );
-        if (idx >= 0) frontMatter.authors[idx]!.corresponding = true;
+        if (idx >= 0) {
+          frontMatter.authors[idx]!.corresponding = true;
+          correspondingIdx = idx;
+        }
       }
     }
     if (emailOf(line.text) && cm) {
       correspondingEmail ??= emailOf(line.text);
     }
     if (EQUAL_RE.test(line.text)) {
-      // mark the first two listed authors (convention) — flagged low confidence
-      frontMatter.authors.slice(0, 2).forEach((a, i) => {
-        a.equalContribution = true;
-        if (i >= 0 && !equalAuthors.includes(i)) equalAuthors.push(i);
-      });
+      // Phase 1 item 8: mark the AUTHORS THE LINE NAMES — "Bob Chen and Sara
+      // Al-Amin contributed equally" must not mark the first two listed
+      // authors. Generic phrasing ("These authors contributed equally") falls
+      // back to the first two (convention, low confidence).
+      const namePart = line.text
+        .replace(/^\s*[*†‡§¶]\s*/, "")
+        .replace(/\s+contributed equally.*$/i, "")
+        .trim();
+      const generic =
+        namePart === "" ||
+        /^(these|the|both)\s+(first\s+two\s+)?(authors?|writers?|investigators?)$/i.test(namePart);
+      let marked = false;
+      if (!generic && namePart.length > 2) {
+        const people = parsePersonList(namePart, 0.5);
+        for (const p of people) {
+          const idx = frontMatter.authors.findIndex(
+            (a) => a.family && p.family && a.family.toLowerCase() === p.family.toLowerCase(),
+          );
+          if (idx >= 0) {
+            frontMatter.authors[idx]!.equalContribution = true;
+            if (!equalAuthors.includes(idx)) equalAuthors.push(idx);
+            marked = true;
+          }
+        }
+      }
+      if (!marked) {
+        frontMatter.authors.slice(0, 2).forEach((a, i) => {
+          a.equalContribution = true;
+          if (!equalAuthors.includes(i)) equalAuthors.push(i);
+        });
+      }
     }
     const star = line.text.match(/^\*?\s*([A-Z][\p{L}'’.-]+(?:\s[\p{L}'’.-]+)?)[*]\s*$/u);
     if (star) {
       const idx = frontMatter.authors.findIndex(
         (a) => a.family && star[1]!.toLowerCase().includes(a.family.toLowerCase()),
       );
-      if (idx >= 0) frontMatter.authors[idx]!.corresponding = true;
+      if (idx >= 0) {
+        frontMatter.authors[idx]!.corresponding = true;
+        correspondingIdx = idx;
+      }
     }
+  }
+  // Phase 1 item 8: attach the recovered email to the author it belongs to —
+  // never leave author emails detached when evidence exists.
+  if (correspondingEmail && correspondingIdx !== null) {
+    const a = frontMatter.authors[correspondingIdx]!;
+    if (!a.email) a.email = correspondingEmail;
   }
   return { correspondingEmail, equalAuthors };
 }

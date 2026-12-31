@@ -132,3 +132,82 @@ describe("front matter (Phase 1 item 7)", () => {
     }
   });
 });
+
+describe("front matter (Phase 1 item 8)", () => {
+  it("attaches the corresponding author's email and marks them", () => {
+    const { fm } = pipeline([
+      { text: "Study title", style: "Title" },
+      { text: "Alice Rendered, Bob Chen" },
+      { text: "University of Cairo" },
+      { text: "Abstract", style: "Normal", bold: true },
+      { text: "We study statistics." },
+      { text: "Corresponding author: Alice Rendered, alice.rendered@cairo.edu.eg" },
+      { text: "Keywords: statistics" },
+      { text: "Introduction", style: "Heading1" },
+    ]);
+    const alice = fm.authors.find((a) => a.family === "Rendered");
+    expect(alice).toBeDefined();
+    expect(alice!.email).toBe("alice.rendered@cairo.edu.eg");
+    expect(alice!.corresponding).toBe(true);
+  });
+
+  it("does not consume prose paragraphs that merely start with Research/Article/Letter", () => {
+    const { fm, render } = pipeline([
+      { text: "Study title", style: "Title" },
+      { text: "Alice Rendered" },
+      { text: "University of Cairo" },
+      { text: "Abstract", style: "Normal", bold: true },
+      { text: "We study statistics." },
+      { text: "Research on galaxy morphology spans many decades of careful observation and theory building." },
+      { text: "Keywords: statistics" },
+      { text: "Introduction", style: "Heading1" },
+    ]);
+    expect(fm.articleType).toBeNull();
+    expect(render.mainTex).toContain("Research on galaxy morphology");
+  });
+
+  it("still recognizes short standalone article-type labels", () => {
+    const { fm } = pipeline([
+      { text: "Original Article" },
+      { text: "Study title", style: "Title" },
+      { text: "Alice Rendered" },
+      { text: "University of Cairo" },
+      { text: "Abstract", style: "Normal", bold: true },
+      { text: "We study statistics." },
+      { text: "Keywords: statistics" },
+      { text: "Introduction", style: "Heading1" },
+    ]);
+    expect(fm.articleType).toBe("Original Article");
+  });
+
+  it("marks equal contribution for the named authors, not blindly the first two", () => {
+    const { fm } = pipeline([
+      { text: "Study title", style: "Title" },
+      { text: "Alice Rendered, Bob Chen, Sara Al-Amin" },
+      { text: "University of Cairo" },
+      { text: "Bob Chen and Sara Al-Amin contributed equally to this work." },
+      { text: "Abstract", style: "Normal", bold: true },
+      { text: "We study statistics." },
+      { text: "Keywords: statistics" },
+      { text: "Introduction", style: "Heading1" },
+    ]);
+    expect(fm.authors[0]!.equalContribution).toBe(false);
+    expect(fm.authors[1]!.equalContribution).toBe(true);
+    expect(fm.authors[2]!.equalContribution).toBe(true);
+  });
+
+  it("falls back to the first two authors only for generic phrasing", () => {
+    const { fm } = pipeline([
+      { text: "Study title", style: "Title" },
+      { text: "Alice Rendered, Bob Chen" },
+      { text: "University of Cairo" },
+      { text: "These authors contributed equally to this work." },
+      { text: "Abstract", style: "Normal", bold: true },
+      { text: "We study statistics." },
+      { text: "Keywords: statistics" },
+      { text: "Introduction", style: "Heading1" },
+    ]);
+    expect(fm.authors[0]!.equalContribution).toBe(true);
+    expect(fm.authors[1]!.equalContribution).toBe(true);
+  });
+});
