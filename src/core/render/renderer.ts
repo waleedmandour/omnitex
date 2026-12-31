@@ -182,6 +182,11 @@ function emitPreamble(out: string[], target: TargetManifest, ms: Manuscript, use
     out.push("% ----------------------------------------------------");
   }
   out.push("");
+  // Packages the document class already provides are dropped from both the
+  // static set and the dynamic set — re-loading them is at best a warning and
+  // at worst a hard error (amssymb after acmart's newtxmath: "\Bbbk already
+  // defined").
+  const provides = new Set(target.providesPackages ?? []);
   const dynamic = new Set<string>();
   if (ms.figures.some((f) => !f.placeholder)) dynamic.add("graphicx");
   if (ms.body.some((b) => b.kind === "table")) {
@@ -202,15 +207,14 @@ function emitPreamble(out: string[], target: TargetManifest, ms: Manuscript, use
   }
   // strikethrough runs use \sout (ulem); [normalem] keeps \emph as italics
   if (bodyHasStrike(ms.body)) dynamic.add("ulem");
+  // \href/\url need hyperref — link runs in targets with empty static package
+  // lists (elsarticle, softwarex, sn-jnl, interact) previously emitted \href
+  // with hyperref never loaded (Phase 2 item 10). acmart provides hyperref.
+  if (bodyHasLink(ms.body) && !provides.has("hyperref")) dynamic.add("hyperref");
   if (target.bibliography === "natbib-numeric" || target.bibliography === "natbib-authoryear") {
     dynamic.add("natbib");
   }
   if (target.frontMatterMacros === "generic") dynamic.add("geometry");
-  // Packages the document class already provides are dropped from both the
-  // static set and the dynamic set — re-loading them is at best a warning and
-  // at worst a hard error (amssymb after acmart's newtxmath: "\Bbbk already
-  // defined").
-  const provides = new Set(target.providesPackages ?? []);
   // one sorted \usepackage per package; hyperref loaded last (standard practice)
   const all = new Set<string>([...target.packages, ...dynamic].filter((p) => !provides.has(p)));
   const ordered = [...all].filter((p) => p !== "hyperref").sort();
@@ -630,6 +634,16 @@ function bodyHasStrike(body: BodyItem[]): boolean {
     if (b.kind !== "para") continue;
     for (const r of b.runs) {
       if (r.kind === "text" && r.strike) return true;
+    }
+  }
+  return false;
+}
+
+function bodyHasLink(body: BodyItem[]): boolean {
+  for (const b of body) {
+    if (b.kind !== "para") continue;
+    for (const r of b.runs) {
+      if (r.kind === "link") return true;
     }
   }
   return false;
