@@ -8,7 +8,6 @@
 import type { XElement } from "../ooxml/xml-parser.js";
 import {
   ACCENTS,
-  BIG_OPERATORS,
   DELIMITER_CHARS,
   convertMathText,
   isKnownFunction,
@@ -270,8 +269,9 @@ function convertNary(el: XElement, ctx: Ctx): string {
   const chr = naryPr?.childByLocal("chr")?.attrByLocal("val") ?? "\u222B"; // default ∫ per OOXML spec
   const subHide = naryPr?.childByLocal("subHide")?.attrByLocal("val") === "on";
   const supHide = naryPr?.childByLocal("supHide")?.attrByLocal("val") === "on";
-  const converted = convertMathText(chr);
-  const op = BIG_OPERATORS.has(converted.latex) ? converted.latex : escapeMathAtom(converted.latex);
+  // already self-escaped by convertMathText (Phase 2 item 12); the
+  // BIG_OPERATORS check only existed to skip a second escaping pass
+  const op = convertMathText(chr).latex;
   const sub = wrapScript(el, "sub", ctx);
   const sup = wrapScript(el, "sup", ctx);
   let out = op;
@@ -311,7 +311,10 @@ function convertGroupChar(el: XElement, ctx: Ctx): string {
   if (chr === "\u23DE") {
     return lim ? `\\overbrace{${body}}^{${lim}}` : `\\overbrace{${body}}`;
   }
-  const op = escapeMathAtom(convertMathText(chr).latex);
+  // convertMathText output is already self-escaped — running escapeMathAtom
+  // over it turned "\rightarrow" into "\text{\textbackslash}rightarrow"
+  // (garbled output; Phase 2 item 12)
+  const op = convertMathText(chr).latex;
   return lim ? `\\overset{${op}}{${body}}` : `\\overset{\\text{${op}}}{${body}}`;
 }
 
@@ -329,8 +332,19 @@ function convertMatrix(el: XElement, ctx: Ctx): string {
 function convertEqArray(el: XElement, ctx: Ctx): string {
   const rows = el.childrenByLocal("e");
   if (rows.length === 0) return "{}";
-  const rowTex = rows.map((r) => convertChildren(r, ctx)).join(" \\\\ ");
-  return `\\begin{gathered}${rowTex}\\end{gathered}`;
+  // Word marks alignment points inside eqArr rows with "&" in m:t text.
+  // convertRun escapes it to \& — restore real alignment markers and switch
+  // to the aligned environment so the alignment survives (Phase 2 item 12).
+  const hasAlignment = rows.some((r) => r.textContent.includes("&"));
+  const rowTex = rows
+    .map((r) => {
+      const tex = convertChildren(r, ctx);
+      return hasAlignment ? tex.replace(/\\&/g, "&") : tex;
+    })
+    .join(" \\\\ ");
+  return hasAlignment
+    ? `\\begin{aligned}${rowTex}\\end{aligned}`
+    : `\\begin{gathered}${rowTex}\\end{gathered}`;
 }
 
 function convertFunction(el: XElement, ctx: Ctx): string {
@@ -343,5 +357,5 @@ function convertFunction(el: XElement, ctx: Ctx): string {
     // lim-family functions take limits below via \lim; others use thin space
     return `\\${name}\\,${stripBraces(e)}`;
   }
-  return `\\mathrm{${escapeMathAtom(convertMathText(nameText).latex)}}${e}`;
+  return `\\mathrm{${convertMathText(nameText).latex}}${e}`;
 }
