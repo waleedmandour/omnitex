@@ -23,10 +23,14 @@ export function parsePerson(literalRaw: string, confidence = 0.9): Person {
   let namePart = literal
     .replace(ORCID_RE, " ")
     .replace(EMAIL_RE, " ")
+    // Unicode superscript digits are affiliation marks, never name characters
+    // (Phase 1 item 7)
+    .replace(/[\u00B0\u00B9\u00B2\u00B3\u2070-\u2079\u207F]/gu, "")
     .replace(/\s+/g, " ")
     .trim();
-  // strip markers used for affiliation links (never part of the name)
-  namePart = namePart.replace(/[*†‡§¶]+$/u, "").trim();
+  // strip markers used for affiliation links (never part of the name):
+  // dagger-style symbols and 1–2 trailing digits after a space
+  namePart = namePart.replace(/(?:\s*\d{1,2}|\s*[*†‡§¶])+$/u, "").trim();
   // organisations: contain an "&" or an institutional word
   if (/&/.test(namePart) || /\b(university|institute|department|college|center|centre|laborator|academy|hospital|company|corporation|agency|ministry|council|foundation|society|organization|organisation|association|bureau|commission|union)\b/i.test(namePart)) {
     return mk(namePart, null, null, null, confidence, literal);
